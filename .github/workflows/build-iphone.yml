@@ -1,0 +1,51 @@
+name: Build Swara for iPhone
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@10.14.0
+          pnpm install --frozen-lockfile
+      - name: Build unsigned iPhone archive
+        run: |
+          xcodebuild -version
+          pnpm --filter @swara/mobile ipa
+      - name: Verify the iPhone package
+        run: |
+          set -euo pipefail
+          mkdir -p iphone-artifact
+          ipa=(release/Swara-Setup-*-iOS.ipa)
+          test "${#ipa[@]}" -eq 1
+          unpacked="$(mktemp -d)"
+          unzip -q "${ipa[0]}" -d "$unpacked"
+          app="$unpacked/Payload/Swara.app"
+          plist="$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = app.swara.player
+          test "$(plutil -extract CFBundleDisplayName raw "$plist")" = Swara
+          plutil -extract UIBackgroundModes json -o - "$plist" | python3 -c 'import json,sys; assert "audio" in json.load(sys.stdin)'
+          exe="$(plutil -extract CFBundleExecutable raw "$plist")"
+          xcrun lipo "$app/$exe" -verify_arch arm64
+          xcrun vtool -show-build "$app/$exe" | tee "$unpacked/build-platform.txt"
+          grep -Eiq '^[[:space:]]*platform[[:space:]]+(IOS|2)[[:space:]]*$' "$unpacked/build-platform.txt"
+          cp "${ipa[0]}" LICENSE iphone-artifact/
+          cd iphone-artifact
+          shasum -a 256 ./*.ipa > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Swara-iPhone
+          path: iphone-artifact
+          if-no-files-found: error
+          retention-days: 7

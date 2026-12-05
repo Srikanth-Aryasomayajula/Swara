@@ -1,0 +1,18 @@
+name = "swara-accounts"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+[vars]
+APP_ORIGINS = "capacitor://localhost,https://localhost,https://srikanth-aryasomayajula.github.io"
+FIREBASE_WEB_CONFIG = ""
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/signin/*"]
+[[d1_databases]]
+binding = "DB"
+database_name = "swara"
+database_id = "00000000-0000-0000-0000-000000000000"
+[[ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "1200"
+simple = { limit = 8, period = 60 }

@@ -1,0 +1,34 @@
+SWARA 1.1.1 | TROUBLESHOOTING
+
+A public playlist link shows no tracks
+  Open the link while signed out. If the provider hides the songs,
+  blocks your region, or asks for sign-in, export the playlist or
+  paste a track list. The reader accesses public metadata only.
+  Choose the same provider as the share URL.
+
+A public playlist imports with fewer tracks
+  The preview lists entries that Swara could not match to playable
+  recordings. For the Morning playlist, open Library > Import
+  playlist > Swara share > Track list file and select the supplied
+  Morning.swara-playlist.json to import all 33 matched tracks.
+
+A Swara link does not open when tapped
+  Copy the full swara://playlist/... link and paste it into
+  Library > Import playlist > Swara share. For a long playlist,
+  share the playlist file instead. Track-list sharing works for
+  recipients without Swara.
+
+A preview or full track does not play
+  Try a different recording. Region availability, provider changes,
+  and video access can affect playback. On Windows, Settings shows
+  the yt-dlp version and any available update.
+
+Playback stops on a phone when locked
+  Start a full track instead of a preview. On Android check whether
+  Swara is allowed to run in the background in system battery
+  settings. On iPhone check the signed build's background audio
+  capability and test on a physical device.
+
+Portable settings disappear after moving the executable
+  Move SwaraData along with the portable EXE and use a writable
+  location. Keep a Library backup before moving an installation.

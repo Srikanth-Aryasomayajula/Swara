@@ -1,0 +1,30 @@
+SWARA 1.1.1 | START HERE
+
+Windows
+  Run Swara-Setup-1.1.1-Windows.exe, then open Swara from Start.
+  Or put Swara-Portable-1.1.1-Windows.exe in a writable folder and
+  double-click it. Keep the adjacent SwaraData folder to keep your
+  portable library. The Windows builds are unsigned. The first
+  launch downloads and verifies the playback helpers.
+
+Android
+  Install Swara-1.1.1-Android.apk. Android may ask whether the
+  browser or file manager may install this APK. Play a full track
+  before locking the screen. Playback, the media notification,
+  and lock-screen controls use Android's media playback service.
+
+iPhone
+  Use Swara-Setup-1.1.1-iOS.ipa with the Windows signing steps in INSTALL ON IPHONE.md.
+
+Using Swara
+  Click the artwork in Search for a 30-second preview. Click the
+  rest of the track row for full playback.
+  Open a playlist and use Add songs to search within that playlist.
+  Share playlist can send the track list, copy a Swara link, or
+  share a playlist file. To paste a Swara link, open Library >
+  Import playlist > Swara share. A public web player is a future step.
+  To import a public provider share link, open Library > Import
+  playlist, choose the source, paste the link, then preview.
+  See PLAYLIST IMPORT.md for the default-browser capture and file options.
+
+Maintained by Venkata Srikanth Aryasomayajula.

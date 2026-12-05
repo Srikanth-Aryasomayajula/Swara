@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>Sign in | Swara</title><link rel="stylesheet" href="./style.css"><script type="module" src="./login.js"></script></head>
+<body><main><p class="brand">SWARA</p><h1>Sign in to Swara</h1>
+<p>Sync your library across your devices.</p>
+<div id="choices" hidden>
+<button type="button" id="google">Continue with Google</button>
+<form id="email-form">
+<label>Email<input id="email" type="email" autocomplete="email" required></label>
+<label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+<button id="submit" class="primary">Sign in with email</button>
+<button type="button" class="link" id="switch">Create an account</button>
+<button type="button" class="link" id="reset">Forgot password?</button>
+</form>
+</div>
+<p id="message" role="status" aria-live="polite">Getting sign-in ready…</p>
+</main></body></html>
