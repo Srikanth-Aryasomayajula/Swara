@@ -1,0 +1,56 @@
+name: Build Swara for Mac
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@10.14.0
+          pnpm install --frozen-lockfile
+      - name: Build Apple silicon and Intel disk images
+        run: pnpm --filter swara-desktop dist:mac
+      - name: Inspect the packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./desktop/package.json').version")"
+          mkdir -p mac-artifact
+          for variant in arm64:arm64 x64:x86_64; do
+            asset_arch="${variant%%:*}"
+            executable_arch="${variant##*:}"
+            dmg="release/Swara-Setup-$version-macOS-$asset_arch.dmg"
+            hdiutil verify "$dmg"
+            mount="$(mktemp -d)"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+            app="$mount/Swara.app"
+            plist="$app/Contents/Info.plist"
+            test "$(plutil -extract CFBundleIdentifier raw "$plist")" = app.swara.v1.desktop
+            test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version"
+            test "$(plutil -extract LSMinimumSystemVersion raw "$plist")" = 13.0
+            exe="$(plutil -extract CFBundleExecutable raw "$plist")"
+            lipo "$app/Contents/MacOS/$exe" -verify_arch "$executable_arch"
+            codesign --verify --deep --strict "$app"
+            test -f "$app/Contents/Resources/web/index.html"
+            hdiutil detach "$mount"
+            cp "$dmg" mac-artifact/
+          done
+          cd mac-artifact
+          shasum -a 256 ./*.dmg > SHA256SUMS-macOS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Swara-Mac
+          path: mac-artifact
+          if-no-files-found: error
+          retention-days: 7

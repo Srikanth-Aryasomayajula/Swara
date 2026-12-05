@@ -1,6 +1,6 @@
 # Swara 1.2.2
 
-[Release guide](RELEASE%201.2.2.md) · [Downloads](https://github.com/Srikanth-Aryasomayajula/Swara/releases) · [Website](https://srikanth-aryasomayajula.github.io/Swara/)
+[Release guide](RELEASE%201.2.2.md) · [Downloads](https://github.com/Srikanth-Aryasomayajula/Swara/releases) · [Website](https://srikanth-aryasomayajula.github.io/Swara/) · [Mac installation](MACOS.md)
 
 # Swara 1.1.1
 

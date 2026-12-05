@@ -43,6 +43,7 @@
         "to": "TROUBLESHOOTING.txt"
       },
       { "from": "../WINDOWS.md", "to": "WINDOWS.md" },
+      { "from": "../MACOS.md", "to": "MACOS.md" },
       { "from": "../MOBILE.md", "to": "MOBILE.md" },
       { "from": "../PLAYLIST IMPORT.md", "to": "PLAYLIST IMPORT.md" },
       {
@@ -77,7 +78,7 @@
       ],
       "icon": "build/icon-mac.png",
       "category": "public.app-category.music",
-      "minimumSystemVersion": "12.0",
+      "minimumSystemVersion": "13.0",
       "darkModeSupport": true,
       "identity": "-",
       "hardenedRuntime": false,
