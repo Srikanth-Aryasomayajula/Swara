@@ -79,7 +79,11 @@ final class SwaraPlaylistReaderPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigation
     }
 
     @objc func openSignIn(_ call: CAPPluginCall) {
-        guard let text = call.getString("url"), let url = URL(string: text), isHTTPS(url), url.path == "/signin/" else {
+        // URL.path drops the trailing slash. Check the original path component and preserve the sign-in fragment.
+        guard let text = call.getString("url"),
+              let components = URLComponents(string: text),
+              components.percentEncodedPath == "/signin/",
+              let url = components.url, isHTTPS(url) else {
             call.reject("Invalid Swara sign-in URL.")
             return
         }

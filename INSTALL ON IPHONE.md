@@ -1,12 +1,12 @@
-# Install Swara 1.2.1 on iPhone
+# Install Swara 1.2.2 on iPhone
 
-The iPhone download is an unsigned device IPA. Opening it directly in Files shows the app bundle inside. Keep the original file named `Swara-Setup-1.2.1-iOS.ipa` and select that file from your signing tool.
+The iPhone download is an unsigned device IPA. Opening it directly in Files shows the app bundle inside. Keep the original file named `Swara-Setup-1.2.2-iOS.ipa` and select that file from your signing tool.
 
 ## Update with your paired siboot setup
 
 1. Save the original IPA to iPhone Files.
 2. Connect LocalDevVPN. Open your existing siboot setup in a-Shell mini.
-3. Choose **Install → Custom IPA**, select the new IPA, and sign in with the Apple Account you used for Swara 1.2.0 if prompted. Keep a-Shell in front while it works.
+3. Choose **Install → Custom IPA**, select the new IPA, and sign in with the Apple Account you used for Swara 1.2.1 if prompted. Keep a-Shell in front while it works.
 4. Open Swara. If iOS asks you to trust the developer account, go to **Settings → General → VPN & Device Management** and follow the prompt. If needed, enable **Developer Mode** under **Settings → Privacy & Security**.
 5. Check that your library is present. Start an online song and lock the phone to check playback.
 
