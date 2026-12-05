@@ -1,1 +1,3 @@
-{ "accountService": "" }
+{
+  "accountService": "https://swara-accounts.srikant-swara.workers.dev"
+}
