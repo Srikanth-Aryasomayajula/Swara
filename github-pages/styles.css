@@ -11,3 +11,6 @@
 .download-version small{font-size:12px;color:#a1ffc3;margin-inline-start:5px}
 .download-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+@media (min-width: 741px) { .download-cards { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } }
+.download-options .download-note { margin: 12px 0 0; font-size: 13px; }
