@@ -5,7 +5,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell } from "e
 import type { RunningServer } from "../../server/src/app.js";
 import { backupLibraryOnUpdate } from "./backup.js";
 import { DiscordPresence, type Presence } from "./discord.js";
-import { inspectPublicPlaylist } from "./publicPlaylist.js";
+import { cancelPlaylistScan, inspectPublicPlaylist } from "./publicPlaylist.js";
 
 // No top-level await in this file: Electron only fires "ready" after the entry module finishes
 // evaluating, so awaiting it at the top level would hang forever.
@@ -335,7 +335,12 @@ function openShare(values: string[]) {
 }
 ipcMain.handle("swara:read-public-playlist", (event, url: unknown, deep: unknown) => {
   if (event.sender !== mainWindow?.webContents) throw new Error("Open playlists from Swara.");
-  return inspectPublicPlaylist(url, deep === true);
+  return inspectPublicPlaylist(url, deep === true, progress => {
+    if (!event.sender.isDestroyed()) event.sender.send("swara:playlist-scan-progress", progress);
+  });
+});
+ipcMain.on("swara:cancel-playlist-scan", event => {
+  if (event.sender === mainWindow?.webContents) cancelPlaylistScan();
 });
 ipcMain.handle("swara:take-share-link", (event) => {
   if (event.sender !== mainWindow?.webContents) return null;

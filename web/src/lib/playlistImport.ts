@@ -68,18 +68,27 @@ export async function playlistFromLink(value: string, provider: Provider, signal
   return { name: playlist.title, tracks: playlist.tracks };
 }
 
-export async function matchTrackList(entries: SpotifySong[], signal: AbortSignal, progress: (count: number) => void, retainUnmatched = false) {
+type ImportEntry = SpotifySong & { videoId?: string };
+
+export async function matchTrackList(entries: ImportEntry[], signal: AbortSignal, progress: (count: number) => void, retainUnmatched = false, parallelism = 1) {
   const tracks = new Map<string, Track>();
   const missing: string[] = [];
   let checked = 0;
   let failures = 0;
-  for (const entry of entries) {
+  async function match(entry: ImportEntry): Promise<Track | null> {
     signal.throwIfAborted();
+    if (entry.videoId && /^[\w-]{11}$/.test(entry.videoId)) {
+      const id = entry.videoId;
+      progress(++checked);
+      return { id, title: entry.title, artist: entry.artist, duration: entry.duration, kind: "video",
+        thumb: "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg", art: "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" };
+    }
+    const lookupSignal = parallelism > 1 ? AbortSignal.any([signal, AbortSignal.timeout(18000)]) : signal;
     let track: Track | null = null;
     try {
-      track = await matchSong(entry, signal);
+      track = await matchSong(entry, lookupSignal);
       if (!track && retainUnmatched) {
-        const videos = await api.search([entry.title, entry.artist].filter(Boolean).join(" "), "video", signal);
+        const videos = await api.search([entry.title, entry.artist].filter(Boolean).join(" "), "video", lookupSignal);
         track = videos.map(candidate => ({ candidate, score: scoreMatch(candidate, entry) }))
           .filter(match => match.score >= (entry.artist ? 5 : 3.5)).sort((a, b) => b.score - a.score)[0]?.candidate ?? null;
       }
@@ -88,16 +97,25 @@ export async function matchTrackList(entries: SpotifySong[], signal: AbortSignal
       failures++;
     }
     signal.throwIfAborted();
-    if (track) tracks.set(track.id, retainUnmatched ? { ...track, title: entry.title, artist: entry.artist || track.artist,
-      album: entry.album || track.album } : track);
-    else {
-      missing.push([entry.title, entry.artist].filter(Boolean).join(" — "));
-      if (retainUnmatched) {
-        const id = "ref-" + crypto.randomUUID();
-        tracks.set(id, { ...entry, id, thumb: "", art: "", kind: "reference" });
+    progress(++checked);
+    return track;
+  }
+
+  for (let offset = 0; offset < entries.length; offset += parallelism) {
+    const batch = entries.slice(offset, offset + parallelism);
+    const matched = await Promise.all(batch.map(match));
+    for (const [index, entry] of batch.entries()) {
+      const track = matched[index];
+      if (track) tracks.set(track.id, retainUnmatched ? { ...track, title: entry.title, artist: entry.artist || track.artist,
+        album: entry.album || track.album } : track);
+      else {
+        missing.push([entry.title, entry.artist].filter(Boolean).join(" — "));
+        if (retainUnmatched) {
+          const id = "ref-" + crypto.randomUUID();
+          tracks.set(id, { ...entry, id, thumb: "", art: "", kind: "reference" });
+        }
       }
     }
-    progress(++checked);
   }
   if (!retainUnmatched && entries.length && failures === entries.length) throw new Error("YouTube Music could not be reached. Try again later.");
   return { tracks: [...tracks.values()], missing };

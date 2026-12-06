@@ -1,5 +1,6 @@
+import { useAccount } from "../lib/account";
 import { ArrowRightIcon, ClockCounterClockwiseIcon, HeartIcon, MagnifyingGlassIcon, PlayIcon, SparkleIcon } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { Artwork } from "../components/Artwork";
 import { LogoMark } from "../components/Brand";
@@ -83,6 +84,19 @@ function RecentCard({ track, onPlay }: { track: Track; onPlay: () => void }) {
 }
 
 export default function Home() {
+  const firstName = useAccount(state => state.session?.profile.name);
+  const [localHour, setLocalHour] = useState(() => new Date().getHours());
+  useEffect(() => {
+    const refresh = () => setLocalHour(new Date().getHours());
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   const { favorites, playlists, history, status } = useLibrary();
   const playList = usePlayer((s) => s.playList);
   const navigate = useNavigate();
@@ -95,7 +109,7 @@ export default function Home() {
       <PageHeader />
 
       <div className="px-4 pt-2 pb-6 md:px-6 md:pt-8">
-        <h1 className="text-[28px] leading-tight font-semibold tracking-tight md:text-4xl">{t.time.greeting(new Date().getHours())}</h1>
+        <h1 className="text-[28px] leading-tight font-semibold tracking-tight md:text-4xl">{t.time.greeting(localHour)}{firstName ? ", " + firstName + "!" : ""}</h1>
       </div>
 
       <RecapBanner />

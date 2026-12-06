@@ -1,5 +1,5 @@
 import { desktop } from "./desktop";
-import type { PublicPlaylist } from "./publicPlaylist";
+import type { PlaylistScanProgress, PublicPlaylist } from "./publicPlaylist";
 import { getLang, getT } from "../i18n";
 import {
   ApiError,
@@ -102,6 +102,7 @@ export const api: SwaraApi = {
   deletePlaylist: (id: string) => request<void>(`/api/playlists/${id}`, { method: "DELETE" }),
   addToPlaylist: (id: string, t: Track | Track[]) =>
     request<Playlist>(`/api/playlists/${id}/tracks`, { method: "POST", json: Array.isArray(t) ? { tracks: t } : t }),
+  recoverPlaylistTracks: (id, tracks) => request<Playlist>(`/api/playlists/${encodeURIComponent(id)}/recover`, { method: "POST", json: { tracks } }),
   removeFromPlaylist: (id: string, trackId: string) =>
     request<Playlist>(`/api/playlists/${id}/tracks/${trackId}`, { method: "DELETE" }),
 
@@ -116,9 +117,9 @@ export const api: SwaraApi = {
 export const streamSource = (id: string, kind: "audio" | "video", quality: "sd" | "hd"): string | Promise<string> =>
   kind === "audio" ? `/api/stream/${id}/audio` : `/api/stream/${id}/video?q=${quality}`;
 
-export function readPublicPlaylist(url: string, deep = false): Promise<PublicPlaylist> {
+export function readPublicPlaylist(url: string, deep = false, onProgress?: (p: PlaylistScanProgress) => void): Promise<PublicPlaylist> {
   if (!desktop?.readPublicPlaylist) return request<PublicPlaylist>("/api/playlist/public", { method: "POST", json: { url, deep } });
-  return desktop.readPublicPlaylist(url, deep).catch((error: Error) => {
+  return desktop.readPublicPlaylist(url, deep, onProgress).catch((error: Error) => {
     throw new Error(error.message.replace(/^Error invoking remote method .*?: Error: /, ""));
   });
 }

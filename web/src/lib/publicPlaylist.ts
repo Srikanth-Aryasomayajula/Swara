@@ -3,7 +3,7 @@ export const PUBLIC_PLAYLIST_HOSTS = [
   "music.amazon.fr", "music.amazon.it", "music.amazon.es", "music.amazon.co.jp", "music.amazon.com.au",
   "music.amazon.com.br", "music.amazon.com.mx",
   "open.spotify.com", "music.apple.com",
-  "podcasts.apple.com", "spotify.link", "www.youtube.com", "music.youtube.com", "youtu.be",
+  "podcasts.apple.com", "spotify.link", "youtube.com", "www.youtube.com", "music.youtube.com", "youtu.be",
   "www.jiosaavn.com", "jiosaavn.com", "www.saavn.com", "saavn.com", "jiosaavn.app.link",
   "wynk.in", "www.wynk.in", "gaana.com", "www.gaana.com", "gaana.page.link",
   "hungama.com", "www.hungama.com", "deezer.com", "www.deezer.com", "link.deezer.com", "deezer.page.link",
@@ -13,9 +13,10 @@ export const PUBLIC_PLAYLIST_HOSTS = [
   "napster.com", "www.napster.com", "app.napster.com", "play.napster.com", "bandcamp.com",
 ] as const;
 
+export interface PlaylistScanProgress { found: number; expected?: number; secondsRemaining: number }
 export interface PublicPlaylist {
   name: string;
-  entries: { title: string; artist: string; album: string; duration: number }[];
+  entries: { title: string; artist: string; album: string; duration: number; videoId?: string }[];
   expected?: number;
 }
 
@@ -28,9 +29,25 @@ export function playlistShareUrl(value: string): URL | null {
   }
 }
 
+export function isYouTubeMix(url: URL) {
+  return /^(?:(?:www|music)\.)?youtube\.com$|^youtu\.be$/.test(url.hostname) &&
+    /^RD[\w-]{2,62}$/.test(url.searchParams.get("list") ?? "");
+}
+
 export function publicPlaylistUrl(value: string): URL | null {
   const url = playlistShareUrl(value);
   if (!url || (!PUBLIC_PLAYLIST_HOSTS.some(host => host === url.hostname) && !/^[a-z\d-]+\.bandcamp\.com$/.test(url.hostname))) return null;
+  if (isYouTubeMix(url)) {
+    const list = url.searchParams.get("list")!;
+    const seed = (url.hostname === "youtu.be" ? url.pathname.slice(1) : url.searchParams.get("v")) ??
+      /^RD(?:AMVM)?([\w-]{11})$/.exec(list)?.[1];
+    if (seed && /^[\w-]{11}$/.test(seed)) {
+      const watch = new URL("https://www.youtube.com/watch");
+      watch.search = new URLSearchParams({ v: seed, list, start_radio: "1" }).toString();
+      return watch;
+    }
+  }
+  if (url.hostname === "youtube.com") url.hostname = "www.youtube.com";
   if (url.hostname.startsWith("music.amazon.") && !/^\/(?:user-playlists|playlists)\/[a-z\d-]{8,100}\/?$/i.test(url.pathname)) return null;
   if (url.hostname === "open.spotify.com") {
     const match = url.pathname.match(/^\/(?:intl-[a-z-]+\/|embed\/)?playlist\/([a-z0-9]{22})\/?$/i);
@@ -40,8 +57,55 @@ export function publicPlaylistUrl(value: string): URL | null {
 }
 
 /** Runs in a signed-out provider page. Reads only visible track metadata and embedded public schema data. */
-export function readProviderPage(deep = false, document = globalThis.document, hostname = globalThis.location?.hostname ?? ""): PublicPlaylist {
+export function readProviderPage(deep = false, document = globalThis.document, hostname = globalThis.location?.hostname ?? "",
+  mixId = document === globalThis.document ? new URLSearchParams(globalThis.location?.search).get("list") ?? "" : "",
+): PublicPlaylist {
   const clean = (value: string | null | undefined) => (value ?? "").trim().replace(/\s+/g, " ").slice(0, 300);
+  if (/(^|\.)youtube\.com$/.test(hostname) && /^RD[\w-]{2,62}$/.test(mixId)) {
+    // Mixes render in the queue next to the watch video. Never use unrelated recommendations.
+    type YouTubeText = { simpleText?: string; runs?: { text?: string }[] } | string;
+    type Item = { videoId?: string; title?: YouTubeText; shortBylineText?: YouTubeText; longBylineText?: YouTubeText; lengthText?: YouTubeText };
+    type Panel = { playlistId?: string; title?: YouTubeText; contents?: { playlistPanelVideoRenderer?: Item }[] };
+    type WatchData = { contents?: { twoColumnWatchNextResults?: { playlist?: { playlist?: Panel } } } };
+    const asText = (value?: YouTubeText) => clean(typeof value === "string" ? value : value?.simpleText ?? value?.runs?.map(run => run.text ?? "").join(""));
+    const tracks = new Map<string, PublicPlaylist["entries"][number]>();
+    const addVideo = (id: string, title: string, artist: string, length: string) => {
+      if (!/^[\w-]{11}$/.test(id) || !title) return;
+      const duration = /^\d{1,3}:\d{2}(?::\d{2})?$/.test(length)
+        ? length.split(":").reduce((seconds, digit) => 60 * seconds + Number(digit), 0) : 0;
+      const existing = tracks.get(id);
+      tracks.set(id, { videoId: id, title, artist: artist || existing?.artist || "", album: "", duration: duration || existing?.duration || 0 });
+    };
+    let data = document === globalThis.document ? (globalThis as { ytInitialData?: WatchData }).ytInitialData : undefined;
+    if (!data) {
+      for (const script of document.querySelectorAll("script:not([src])")) {
+        const embedded = script.textContent?.trim().match(/^var ytInitialData\s*=\s*(\{[\s\S]*\});?\s*$/);
+        if (!embedded || embedded[1].length > 8_000_000) continue;
+        try { data = JSON.parse(embedded[1]) as WatchData; break; } catch { /* Wait for the loaded queue. */ }
+      }
+    }
+    const panel = data?.contents?.twoColumnWatchNextResults?.playlist?.playlist;
+    if (panel && (!panel.playlistId || panel.playlistId === mixId)) {
+      for (const row of panel.contents ?? []) {
+        const entry = row.playlistPanelVideoRenderer;
+        if (entry?.videoId) addVideo(entry.videoId, asText(entry.title), asText(entry.shortBylineText ?? entry.longBylineText), asText(entry.lengthText));
+      }
+    }
+    const queue = document.querySelector("ytd-playlist-panel-renderer");
+    for (const row of queue?.querySelectorAll('ytd-playlist-panel-video-renderer') ?? []) {
+      const link = row.querySelector<HTMLAnchorElement>('a[href*="/watch?"]');
+      const href = link?.getAttribute("href");
+      if (!href) continue;
+      const video = new URL(href, "https://www.youtube.com");
+      if (video.searchParams.get("list") !== mixId) continue;
+      const title = row.querySelector("#video-title");
+      const byline = row.querySelector("#byline, #channel-name, ytd-channel-name");
+      addVideo(video.searchParams.get("v") ?? "", clean(title?.getAttribute("title") || title?.textContent),
+        clean(byline?.textContent), clean(row.querySelector("ytd-thumbnail-overlay-time-status-renderer")?.textContent));
+    }
+    const heading = asText(panel?.title) || clean(queue?.querySelector("#title, #title-container yt-formatted-string")?.textContent);
+    return { name: heading || "YouTube Mix", entries: [...tracks.values()] };
+  }
   const meta = document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content;
   const pageName = document.querySelector("main h1, h1, music-detail-header, [data-testid='playlist-title']")?.textContent?.trim();
   let name = pageName || (meta || document.title).trim()
@@ -171,7 +235,18 @@ export function readProviderSnapshot(read: () => PublicPlaylist, scrollPage: boo
   const playlist = read();
   if (!scrollPage || (!deep && !playlist.entries.length)) return { ...playlist, advanced: false };
   if (playlist.expected && playlist.entries.length >= playlist.expected) return { ...playlist, advanced: false };
-  const markers = document.querySelectorAll('music-image-row, [data-testid="tracklist-row"], [data-testid="song-list-row"], [role="row"], [data-testid="ListItemImage"], a[href*="/song/"], a[href*="/track/"], .track_row_view');
+  if (deep) {
+    // Expand only controls explicitly labeled for more tracks.
+    const more = [...document.querySelectorAll<HTMLButtonElement>("button")].find(button =>
+      !button.disabled && !button.hidden && button.getClientRects().length > 0 &&
+      /^(?:load|show|view|see) more (?:tracks|songs|episodes)$/i.test((button.getAttribute("aria-label") || button.textContent || "").trim()));
+    if (more && !more.dataset.swaraExpanded) {
+      more.dataset.swaraExpanded = "true";
+      more.click();
+      return { ...playlist, advanced: true };
+    }
+  }
+  const markers = document.querySelectorAll('ytd-playlist-panel-video-renderer, music-image-row, [data-testid="tracklist-row"], [data-testid="song-list-row"], [role="row"], [data-testid="ListItemImage"], a[href*="/song/"], a[href*="/track/"], .track_row_view');
   let scroller: Element | null = null;
   for (const marker of markers) {
     let node = marker.parentElement;
@@ -180,6 +255,11 @@ export function readProviderSnapshot(read: () => PublicPlaylist, scrollPage: boo
       scroller = node;
       break;
     }
+  }
+  if (deep && !scroller) {
+    const pool = [...document.querySelectorAll("main, [role='main'], main *, [role='main'] *")];
+    scroller = pool.find(node => node.clientHeight >= 180 && node.scrollHeight - node.clientHeight > 8 &&
+      /(auto|scroll)/.test(getComputedStyle(node).overflowY)) ?? null;
   }
   scroller ??= document.scrollingElement;
   if (!scroller?.clientHeight) return { ...playlist, advanced: false };

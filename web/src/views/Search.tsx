@@ -12,7 +12,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useSearchParams, useLocation, useNavigate } from "react-router";
 import { AlbumGrid } from "../components/AlbumTiles";
 import { ArtistGrid } from "../components/ArtistTiles";
 import { Artwork } from "../components/Artwork";
@@ -84,6 +84,9 @@ let genresOpenMemo = false;
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const playlistReturn = location.state?.playlistReturn as string | undefined;
   const q = params.get("q") ?? "";
   const kind = kindOf(params.get("type"));
   const filter = params.get("language") ?? "";
@@ -124,7 +127,7 @@ export default function Search() {
     const type = KIND_PARAM[nextKind];
     if (type) p.set("type", type);
     if (nextLanguage) p.set("language", nextLanguage);
-    setParams(p, { replace: true });
+    setParams(p, { replace: true, state: location.state });
   };
 
   // Keep the box in sync when navigating back to an earlier query (without eating a trailing space while typing).
@@ -251,7 +254,7 @@ export default function Search() {
 
   return (
     <div className="pb-8">
-      <PageHeader title={t.search.title} />
+      <PageHeader title={t.search.title} actions={playlistReturn && <button type="button" className="rounded-full bg-surface-3 px-3 py-2 text-sm" onClick={() => navigate(-1)}>Back to playlist</button>} />
 
       <div className="flex flex-col gap-3 px-4 pt-1 md:px-6">
         <form

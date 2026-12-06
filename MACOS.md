@@ -1,6 +1,6 @@
 # Swara for Mac
 
-Swara v1.2.2 runs on macOS 13 Ventura or later. Use the [Download page](https://srikanth-aryasomayajula.github.io/Swara/download.html) to choose the right disk image.
+Swara v1.2.5 runs on macOS 13 Ventura or later. Use the [Download page](https://srikanth-aryasomayajula.github.io/Swara/download.html) to choose the right disk image.
 
 - If **Apple menu → About This Mac** shows an Apple chip, download the **Apple silicon** DMG.
 - If it shows an Intel processor, download the **Intel** DMG.

@@ -275,7 +275,7 @@ export function TrackList({ tracks, context, playlistId, showAlbum: albumWanted 
               <p>{t.title}</p>
               <p className="text-xs text-fg-2">{[t.artist, "No playable match"].filter(Boolean).join(" · ")}</p>
             </div>
-            <Link className="shrink-0 underline" to={paths.search + "?" + new URLSearchParams({ q: [t.title, t.artist].filter(Boolean).join(" ") })}>Search</Link>
+            <Link className="shrink-0 underline" state={{ playlistReturn: playlistId ? paths.playlist(playlistId) : paths.library }} to={paths.search + "?" + new URLSearchParams({ q: [t.title, t.artist].filter(Boolean).join(" ") })}>Search</Link>
             {playlistId && <button type="button" aria-label={`Remove ${t.title}`} className="p-2"
               onClick={() => void removeFromPlaylist(playlistId, [t.id])}><TrashIcon size={16} /></button>}
           </li>

@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { createBackup, restoreBackup, type Backup } from "./backup";
 
 export interface Profile { name: string; lastName: string; age: number | null; gender: string; photo: string }
-interface Session { id: string; token: string; profile: Profile }
+interface Session { id: string; token: string; profile: Profile; email?: string; method?: "google" | "email" }
 interface Marker { revision: number; hash: string }
 interface Remote { revision: number; backup: Backup | null }
 
@@ -91,6 +91,7 @@ async function claimSignIn() {
     if ("pending" in value || useAccount.getState().attempt?.ticket !== attempt.ticket) return;
     setSession(value);
     setAttempt(null, "");
+    useAccount.setState({ authStatus: "Your account is ready." });
     if (value.profile.name) await syncAccount();
   } catch (error) {
     if (useAccount.getState().attempt?.ticket === attempt.ticket) {
@@ -146,11 +147,11 @@ export async function syncAccount(choice?: "cloud" | "device" | "merge") {
     const changed = mark && localHash !== mark.hash;
     if (!choice && (!mark || (changed && remote.revision !== mark.revision))) {
       state({ needsChoice: true, status: mark ? "Both copies changed. Choose how to resolve them." :
-        remote.backup ? "Choose how to connect this device to your cloud library." : "Choose Use this device to start syncing its library." });
+        remote.backup ? "Choose how to connect this device to your cloud library." : "Choose Save to Cloud to start syncing this library." });
       return;
     }
     if (choice === "cloud" || choice === "merge" || (!choice && !changed && mark?.revision !== remote.revision)) {
-      if (!remote.backup) throw new Error("There is no cloud library yet. Choose Use this device.");
+      if (!remote.backup) throw new Error("There is no cloud library yet. Choose Save to Cloud.");
       await restoreBackup(remote.backup, choice === "merge" ? "merge" : "replace", choice !== "merge");
       local = await createBackup();
       localHash = await hash(local);

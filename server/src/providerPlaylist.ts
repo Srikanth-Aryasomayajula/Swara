@@ -36,7 +36,7 @@ export async function loadProviderPlaylist(value: unknown, deep: boolean) {
       }
     } finally { await reader.cancel(); }
     const { document } = parseHTML(html + decoder.decode());
-    const playlist = readProviderPage(deep, document, url.hostname);
+    const playlist = readProviderPage(deep, document, url.hostname, url.searchParams.get("list") ?? "");
     if (playlist.entries.length) return playlist;
     break;
   }

@@ -5,7 +5,8 @@ interface DesktopBridge {
   platform: string;
   setTheme: (theme: "dark" | "light") => void;
   /** Missing in desktop builds older than 1.2. */
-  readPublicPlaylist?: (url: string, deep?: boolean) => Promise<import("./publicPlaylist").PublicPlaylist>;
+  readPublicPlaylist?: (url: string, deep?: boolean, onProgress?: (p: import("./publicPlaylist").PlaylistScanProgress) => void) => Promise<import("./publicPlaylist").PublicPlaylist>;
+  cancelPlaylistScan?: () => void;
   takeShareLink?: () => Promise<string | null>;
   onShareLink?: (fn: (value: string) => void) => () => void;
   setLanguage?: (lang: string) => void;

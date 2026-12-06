@@ -10,6 +10,8 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      VITE_SWARA_SYNC_URL: https://swara-portable-preview.srikant-swara.workers.dev
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

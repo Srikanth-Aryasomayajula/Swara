@@ -1,6 +1,6 @@
-# Install Swara 1.2.2 on iPhone
+# Install Swara 1.2.5 on iPhone
 
-The iPhone download is an unsigned device IPA. Opening it directly in Files shows the app bundle inside. Keep the original file named `Swara-Setup-1.2.2-iOS.ipa` and select that file from your signing tool.
+The iPhone download is an unsigned device IPA. Opening it directly in Files shows the app bundle inside. Keep the original file named `Swara-Setup-1.2.5-iOS.ipa` and select that file from your signing tool.
 
 ## Update with your paired siboot setup
 

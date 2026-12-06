@@ -89,6 +89,10 @@ function Dependency({ name, role, path, fix }: { name: string; role: string; pat
   );
 }
 
+function SettingsDivider() {
+  return <hr className="mx-3 h-1 shrink-0 rounded-full border-0 bg-accent" />;
+}
+
 export function SettingsDialog() {
   const open = useUi((s) => s.settingsOpen);
   const setOpen = useUi((s) => s.setSettingsOpen);
@@ -139,6 +143,9 @@ export function SettingsDialog() {
       {/* Side padding keeps outset rings and the scrollbar from clipping the cards' edges. */}
       <div className="scroll-area -mx-2 flex max-h-[70dvh] flex-col gap-5 overflow-y-auto px-2 pb-1">
 
+        <AccountSection />
+        <SettingsDivider />
+
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-fg-3">{t.settings.appearance}</h3>
           <Segmented
@@ -158,16 +165,19 @@ export function SettingsDialog() {
           <a className="w-fit text-sm text-accent-text underline" href={DONATE_URL} target="_blank" rel="noopener noreferrer">Support the project</a>
         </div>
 
-        <AccountSection />
+        <SettingsDivider />
         <PlaybackSection />
         <ListeningSettings />
 
+        <SettingsDivider />
         <LayoutSection />
+        <SettingsDivider />
 
         <BackupSection />
 
         <SpotifyImport />
 
+        {capabilities.engineSettings && <SettingsDivider />}
         {capabilities.engineSettings && (
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-medium text-fg-3">{t.settings.engine}</h3>

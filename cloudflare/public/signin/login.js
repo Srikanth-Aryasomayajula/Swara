@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, setPersistence, inMemoryPersistence, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword,
-  createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+  createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, reload, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
 const node = id => document.getElementById(id);
 const message = node("message");
@@ -21,6 +21,8 @@ async function setup() {
   message.textContent = "";
   node(preferred === "email" ? "email" : "google").focus();
   function showForm() {
+    node("profile-fields").hidden = !creating;
+    node("profile-fields").disabled = !creating;
     node("submit").textContent = creating ? "Create account with email" : "Sign in with email";
     node("switch").textContent = creating ? "Back to sign in" : "Create an account";
     node("password").autocomplete = creating ? "new-password" : "current-password";
@@ -44,30 +46,63 @@ async function setup() {
       message.textContent = messages[error.code] ?? (error.code ? "Sign-in failed. Try again." : error.message);
     } finally { buttons.forEach(button => { button.disabled = false; }); }
   }
+  let verificationTimer;
   async function finish(user) {
     if (!user.emailVerified) {
       await sendEmailVerification(user);
-      await signOut(auth);
-      creating = false;
-      showForm();
-      message.textContent = "Check your inbox, verify your address, then sign in here. Start again from Swara if this page expires.";
+      node("choices").hidden = true;
+      message.textContent = "Open the verification link in your email, then leave this tab open. Your profile will be saved automatically. If this page expires, start sign-in again from Swara.";
+      const deadline = Date.now() + 10 * 60000;
+      let checking = false;
+      verificationTimer = setInterval(async () => {
+        if (checking) return;
+        if (Date.now() >= deadline) {
+          clearInterval(verificationTimer);
+          message.textContent = "This sign-in attempt expired. Return to Swara and sign in with the email you verified.";
+          return;
+        }
+        checking = true;
+        try {
+          await reload(user);
+          if (user.emailVerified) {
+            clearInterval(verificationTimer);
+            await finish(user);
+          }
+        } catch (error) {
+          if (user.emailVerified) message.textContent = error.message + " Return to Swara and sign in again.";
+        } finally { checking = false; }
+      }, 4000);
       return;
     }
     const result = await fetch("./complete", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticket, idToken: await user.getIdToken() }) });
+      body: JSON.stringify({ ticket, idToken: await user.getIdToken(true) }) });
     const data = await result.json();
     if (!result.ok) throw new Error(data.error);
     await signOut(auth);
     node("choices").hidden = true;
-    message.textContent = "You’re signed in. Return to Swara to finish.";
+    node("getting-started").hidden = false;
+    message.textContent = "Your account is ready. Return to Swara to open your profile.";
   }
   node("google").onclick = () => void perform(async () => finish((await signInWithPopup(auth, new GoogleAuthProvider())).user));
   node("email-form").onsubmit = event => {
     event.preventDefault();
     void perform(async () => {
+      const email = node("email").value.trim();
+      const password = node("password").value;
       const method = creating ? createUserWithEmailAndPassword : signInWithEmailAndPassword;
-      await finish((await method(auth, node("email").value.trim(), node("password").value)).user);
+      const { user } = await method(auth, email, password);
       node("password").value = "";
+      if (creating) {
+        const profile = { name: node("first-name").value, lastName: node("last-name").value,
+          age: node("age").valueAsNumber, gender: node("gender").value };
+        const saved = await fetch("./draft", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticket, idToken: await user.getIdToken(), profile }) });
+        if (!saved.ok) {
+          const data = await saved.json();
+          throw new Error(data.error ?? "Unable to save profile details. Sign in again to continue.");
+        }
+      }
+      await finish(user);
     });
   };
   node("switch").onclick = () => { creating = !creating; showForm(); };

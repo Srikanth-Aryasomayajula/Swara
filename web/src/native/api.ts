@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { providerSnapshotScript, type PublicPlaylist } from "../lib/publicPlaylist";
+import { providerSnapshotScript, type PlaylistScanProgress, type PublicPlaylist } from "../lib/publicPlaylist";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import {
@@ -129,6 +129,7 @@ export const api: SwaraApi = {
   renamePlaylist: (id, name) => call(() => library.renamePlaylist(id, name)),
   deletePlaylist: (id) => call(() => library.deletePlaylist(id)),
   addToPlaylist: (id, t) => call(() => library.addToPlaylist(id, Array.isArray(t) ? tracks(t) : library.sanitizeTrack(t))),
+  recoverPlaylistTracks: (id, entries) => call(() => library.recoverPlaylistTracks(id, tracks(entries))),
   removeFromPlaylist: (id, trackId) => call(() => library.removeFromPlaylist(id, trackId)),
   importLibrary: (backup, mode) =>
     call(async () => {
@@ -158,7 +159,7 @@ const playlistReader = registerPlugin<{
   openSignIn(options: { url: string }): Promise<void>;
   openBrowser(options: { url: string }): Promise<void>;
 }>("SwaraPlaylistReader");
-export const readPublicPlaylist = (url: string, deep = false) => playlistReader.read({ url, deep, script: providerSnapshotScript(deep) });
+export const readPublicPlaylist = (url: string, deep = false, _onProgress?: (p: PlaylistScanProgress) => void) => playlistReader.read({ url, deep, script: providerSnapshotScript(deep) });
 export const openAccountBrowser = (url: string) => Capacitor.getPlatform() === "ios"
   ? playlistReader.openSignIn({ url }) : playlistReader.openBrowser({ url });
 export const openPlaylistBrowser = (url: string) => playlistReader.openBrowser({ url });

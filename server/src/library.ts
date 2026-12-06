@@ -151,6 +151,37 @@ export async function addToPlaylist(pid: string, tracks: Track | Track[]): Promi
   return p;
 }
 
+/** Retry unavailable entries in place and add newly exposed tracks. Edits to other rows stay intact. */
+export async function recoverPlaylistTracks(pid: string, candidates: Track[]): Promise<Playlist> {
+  const lib = await load();
+  const playlist = findPlaylist(lib, pid);
+  const label = (track: Track) => JSON.stringify([playlistKey(track.title), playlistKey(track.artist)]);
+  const byLabel = new Map<string, Track>();
+  for (const track of candidates) {
+    const key = label(track);
+    if (!byLabel.has(key) || byLabel.get(key)?.kind === "reference") byLabel.set(key, track);
+  }
+  const inPlaylist = new Set(playlist.tracks.filter(track => track.kind !== "reference").map(track => track.id));
+  const result: Track[] = [];
+  const handled = new Set<string>();
+  for (const track of playlist.tracks) {
+    const candidate = byLabel.get(label(track));
+    handled.add(label(track));
+    if (track.kind === "reference" && candidate && candidate.kind !== "reference") {
+      if (!inPlaylist.has(candidate.id)) { result.push(candidate); inPlaylist.add(candidate.id); }
+    } else result.push(track);
+  }
+  for (const [key, track] of byLabel) {
+    if (handled.has(key) || result.length >= MAX_TRACKS || inPlaylist.has(track.id)) continue;
+    result.push(track);
+    inPlaylist.add(track.id);
+  }
+  playlist.tracks = result;
+  playlist.updatedAt = Date.now();
+  await persist();
+  return playlist;
+}
+
 export async function removeFromPlaylist(pid: string, trackId: string): Promise<Playlist> {
   const lib = await load();
   const p = findPlaylist(lib, pid);

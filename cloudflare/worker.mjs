@@ -73,9 +73,9 @@ export default {
         ]);
         return answer({ ticket });
       }
-      if (request.method === "POST" && route === "/signin/complete") {
+      if (request.method === "POST" && (route === "/signin/complete" || route === "/signin/draft")) {
         if (!config?.apiKey || origin !== new URL(request.url).origin) return error("Sign-in is unavailable.", 403);
-        const { ticket, idToken } = await body(request, 16000);
+        const { ticket, idToken, profile: submitted } = await body(request, 16000);
         if (!/^[0-9a-f]{48}$/.test(ticket) || typeof idToken !== "string") return error("Invalid sign-in request.", 400);
         const key = await digest(ticket);
         const attempt = await env.DB.prepare("SELECT account_id FROM login_attempts WHERE ticket = ? AND expires > ?").bind(key, Date.now()).first();
@@ -87,16 +87,36 @@ export default {
         });
         if (!lookup.ok) return error("Google could not verify this sign-in.", 401);
         const user = (await lookup.json()).users?.[0];
-        if (!user?.localId || !user.emailVerified || user.disabled) return error("Verify your email address and sign in again.", 403);
+        if (!user?.localId || user.disabled) return error("Sign-in verification failed.", 403);
+        // Identity Toolkit verified the token. Read the sign-in provider from that verified token.
+        const payload = idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload), char => char.charCodeAt(0))));
+        if (claims.aud !== config.projectId || claims.sub !== user.localId) return error("Sign-in verification failed.", 403);
+        const method = claims.firebase?.sign_in_provider === "google.com" ? "google" : claims.firebase?.sign_in_provider === "password" ? "email" : null;
+        if (!method || !user.email) return error("This sign-in method is unavailable.", 403);
+        if (route === "/signin/draft") {
+          const draft = profile(submitted);
+          if (user.emailVerified || method !== "email" || !draft?.lastName || draft.age == null) return error("First name, last name, and age are required for new email accounts.", 400);
+          await env.DB.prepare("INSERT INTO signup_profiles VALUES (?, ?, ?) ON CONFLICT(firebase_uid) DO UPDATE SET profile = excluded.profile, expires = excluded.expires")
+            .bind(user.localId, JSON.stringify(draft), Date.now() + 86400000).run();
+          return answer({});
+        }
+        if (!user.emailVerified) return error("Verify your email address and sign in again.", 403);
         const id = crypto.randomUUID();
         const pieces = text(user.displayName, 200).split(/\s+/);
         const name = pieces.shift() ?? "";
-        const info = { name, lastName: pieces.join(" "), age: null, gender: "", photo: "" };
+        const draft = await env.DB.prepare("SELECT profile FROM signup_profiles WHERE firebase_uid = ? AND expires > ?").bind(user.localId, Date.now()).first();
+        const info = draft ? JSON.parse(draft.profile) : { name, lastName: pieces.join(" "), age: null, gender: "", photo: "" };
         await env.DB.prepare("INSERT OR IGNORE INTO accounts (id, login, salt, password_hash, profile, firebase_uid) VALUES (?, ?, '', '', ?, ?)")
           .bind(id, "firebase:" + user.localId, JSON.stringify(info), user.localId).run();
         const account = await env.DB.prepare("SELECT id FROM accounts WHERE firebase_uid = ?").bind(user.localId).first();
-        const updated = await env.DB.prepare("UPDATE login_attempts SET account_id = ? WHERE ticket = ? AND expires > ? AND account_id IS NULL")
-          .bind(account.id, key, Date.now()).run();
+        const [updated] = await env.DB.batch([
+          env.DB.prepare("UPDATE login_attempts SET account_id = ? WHERE ticket = ? AND expires > ? AND account_id IS NULL")
+            .bind(account.id, key, Date.now()),
+          env.DB.prepare("INSERT OR IGNORE INTO login_attempt_identities SELECT ticket, ?, ? FROM login_attempts WHERE ticket = ? AND account_id = ? AND expires > ?")
+            .bind(user.email, method, key, account.id, Date.now()),
+          env.DB.prepare("DELETE FROM signup_profiles WHERE firebase_uid = ? OR expires <= ?").bind(user.localId, Date.now()),
+        ]);
         if (!updated.meta.changes) return error("Return to Swara and start a fresh sign-in.", 410);
         return answer({});
       }
@@ -105,7 +125,7 @@ export default {
         if (!/^[0-9a-f]{48}$/.test(ticket) || !/^[0-9a-f]{64}$/.test(proof)) return error("Invalid sign-in request.", 400);
         const key = await digest(ticket);
         const challenge = await digest(proof);
-        const attempt = await env.DB.prepare("SELECT account_id FROM login_attempts WHERE ticket = ? AND challenge = ? AND expires > ?")
+        const attempt = await env.DB.prepare("SELECT a.account_id, i.email, i.method FROM login_attempts a LEFT JOIN login_attempt_identities i ON i.ticket = a.ticket WHERE a.ticket = ? AND a.challenge = ? AND a.expires > ?")
           .bind(key, challenge, Date.now()).first();
         if (!attempt) return error("This sign-in attempt expired. Start again in Swara.", 410);
         if (!attempt.account_id) return answer({ pending: true });
@@ -119,7 +139,7 @@ export default {
         ]);
         if (!session.meta.changes) return error("This sign-in attempt expired. Start again in Swara.", 410);
         const account = await env.DB.prepare("SELECT id, profile FROM accounts WHERE id = ?").bind(attempt.account_id).first();
-        return answer({ token, id: account.id, profile: JSON.parse(account.profile) });
+        return answer({ token, id: account.id, profile: JSON.parse(account.profile), email: attempt.email, method: attempt.method });
       }
       const token = request.headers.get("Authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
       if (!token) return error("Sign in to sync.", 401);

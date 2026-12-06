@@ -5,6 +5,7 @@ import { Cover, type CoverKind } from "../components/Cover";
 import { NamePlaylistDialog } from "../components/Dialogs";
 import { IconButton, PlayDisc } from "../components/IconButton";
 import { Modal } from "../components/Modal";
+import { PlaylistRecovery } from "../components/PlaylistRecovery";
 import { PlaylistAddSongs } from "../components/PlaylistAddSongs";
 import { SharePlaylist } from "../components/SharePlaylist";
 import { EmptyState, PageHeader } from "../components/Page";
@@ -123,6 +124,7 @@ export default function Collection({ kind }: Props) {
         )}
       </div>
 
+      {playlist && <PlaylistRecovery key={playlist.id} playlist={playlist} />}
       <div className="px-2 md:px-3">
         {tracks.length > 0 ? (
           <TrackList

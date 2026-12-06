@@ -38,7 +38,7 @@ export function AccountSection() {
     finally { setWorking(false); }
   }
   return <section className="grid gap-3 rounded-xl bg-surface-2 p-3">
-    <h3 className="font-semibold">Swara account</h3>
+    <h3 className="font-semibold">{session ? "Your profile" : "Swara account"}</h3>
     {!session && <>
       <p className="text-sm text-fg-2">Sign in to sync your library, or keep listening as a guest.</p>
       {attempt ? <div className="flex flex-wrap gap-2">
@@ -50,14 +50,19 @@ export function AccountSection() {
       </div>}
       {!message && authStatus && <p className="text-sm" role="status">{authStatus}</p>}
     </>}
+    {session && <div className="grid gap-1 text-sm text-fg-2">
+      {session.email && <p>Signed in as <strong className="text-fg">{session.email}</strong></p>}
+      {session.method && <p>Sign-in method · {session.method === "google" ? "Google" : "Swara email and password"}</p>}
+      {!session.email && <p>Sign out and sign back in to show your email and sign-in method on this device.</p>}
+    </div>}
     {session && <form className="grid gap-2 text-sm" onSubmit={event => {
       event.preventDefault();
       void run(async () => { await saveProfile(form); setMessage("Profile saved."); await syncAccount(); });
     }}>
       {!session.profile.name && <p>Add your first name to finish setting up sync.</p>}
-        <label>First name<input className={field} value={form.name} required maxLength={100} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
-        <label>Last name<input className={field} value={form.lastName} maxLength={100} onChange={event => setForm({ ...form, lastName: event.target.value })} /></label>
-        <label>Age<input className={field} type="number" min={1} max={130} value={form.age ?? ""} onChange={event => setForm({ ...form, age: event.target.valueAsNumber || null })} /></label>
+        <label>First name *<input className={field} value={form.name} required maxLength={100} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
+        <label>Last name *<input className={field} required value={form.lastName} maxLength={100} onChange={event => setForm({ ...form, lastName: event.target.value })} /></label>
+        <label>Age *<input className={field} type="number" required min={1} max={130} value={form.age ?? ""} onChange={event => setForm({ ...form, age: event.target.valueAsNumber || null })} /></label>
         <label>Gender<select className={field} value={form.gender} onChange={event => setForm({ ...form, gender: event.target.value })}>
           <option value="">Select (optional)</option>
           {["Woman", "Man", "Nonbinary", "Prefer not to say"].map(value => <option key={value}>{value}</option>)}
@@ -73,12 +78,10 @@ export function AccountSection() {
     {session && <>
       <p className="text-sm" role="status">{busy ? "Syncing…" : status}</p>
       <div className="flex flex-wrap gap-2">
-        {needsChoice ? <>
-          <button className={action} disabled={busy || working} onClick={() => void syncAccount("device")}>Use this device</button>
-          <button className={action} disabled={busy || working} onClick={() => void syncAccount("cloud")}>Use cloud copy</button>
-          <button className={action} disabled={busy || working} onClick={() => void syncAccount("merge")}>Combine both</button>
-          <p className="text-xs text-fg-2">Using one copy replaces the other. Combining keeps tracks and playlists from both copies.</p>
-        </> : <button className={action} disabled={busy || working} onClick={() => void syncAccount()}>Sync now</button>}
+        <button className={action} disabled={busy || working || !session.profile.name} onClick={() => void syncAccount("device")}>Save to Cloud</button>
+        <button className={action} disabled={busy || working || !session.profile.name} onClick={() => void syncAccount("cloud")}>Import from Cloud</button>
+        {needsChoice && <button className={action} disabled={busy || working} onClick={() => void syncAccount("merge")}>Combine both</button>}
+        <p className="basis-full text-xs text-fg-2">Saving replaces the cloud copy. Importing replaces this device’s library.</p>
         <button className={action} disabled={busy || working} onClick={() => void run(() => endAccount())}>Sign out</button>
         <button className={action} disabled={busy || working} onClick={() => { setDeleting(!deleting); }}>Delete cloud data…</button>
       </div>
@@ -88,6 +91,14 @@ export function AccountSection() {
         <button className={action} onClick={() => setDeleting(false)}>Cancel</button>
       </div>}
     </>}
+    {session && <details open={authStatus === "Your account is ready."} className="rounded-lg bg-surface-1 px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-medium">Getting started</summary>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-fg-2">
+        <li>Go to Search to find songs, albums, and podcasts.</li>
+        <li>Open Library to create a playlist or import an existing one.</li>
+        <li>Choose Save to Cloud to upload your library, or Import from Cloud to bring it to this device.</li>
+      </ul>
+    </details>}
     {message && <p className="text-sm" role="status">{message}</p>}
   </section>;
 }

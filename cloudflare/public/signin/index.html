@@ -7,6 +7,13 @@
 <div id="choices" hidden>
 <button type="button" id="google">Continue with Google</button>
 <form id="email-form">
+<fieldset id="profile-fields" hidden disabled>
+<legend>Profile</legend>
+<label>First name *<input id="first-name" autocomplete="given-name" required maxlength="100"></label>
+<label>Last name *<input id="last-name" autocomplete="family-name" required maxlength="100"></label>
+<label>Age *<input id="age" type="number" min="1" max="130" required></label>
+<label>Gender<select id="gender"><option value="">Optional</option><option>Woman</option><option>Man</option><option>Nonbinary</option><option>Prefer not to say</option></select></label>
+</fieldset>
 <label>Email<input id="email" type="email" autocomplete="email" required></label>
 <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
 <button id="submit" class="primary">Sign in with email</button>
@@ -14,5 +21,6 @@
 <button type="button" class="link" id="reset">Forgot password?</button>
 </form>
 </div>
+<div id="getting-started" hidden><h2>Getting started</h2><ul><li>Find songs on Search.</li><li>Create or import a playlist in Library.</li><li>Open your profile in Settings to save to or import from the cloud.</li></ul></div>
 <p id="message" role="status" aria-live="polite">Getting sign-in ready…</p>
 </main></body></html>

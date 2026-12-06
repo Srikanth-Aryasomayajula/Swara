@@ -11,6 +11,8 @@ interface LibraryState extends Library {
   toggleFavorite: (t: Track) => Promise<void>;
   addFavorites: (tracks: Track[]) => Promise<void>;
   recordPlay: (t: Track) => void;
+  recoverPlaylistTracks: (id: string, tracks: Track[]) => Promise<Playlist>;
+  saveExtractedPlaylist: (name: string, tracks: Track[]) => Promise<Playlist>;
   createPlaylist: (name: string, tracks?: Track[]) => Promise<Playlist | null>;
   renamePlaylist: (id: string, name: string) => Promise<void>;
   deletePlaylist: (id: string) => Promise<void>;
@@ -74,6 +76,23 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   recordPlay: (track) => {
     set((s) => ({ history: [track, ...s.history.filter((t) => t.id !== track.id)].slice(0, 60) }));
     api.pushHistory(track).catch(() => {});
+  },
+
+  saveExtractedPlaylist: async (name, tracks) => {
+    const key = (text: string) => text.trim().normalize("NFKC").toLowerCase();
+    const existing = get().playlists.find(playlist => key(playlist.name) === key(name));
+    if (!existing) {
+      const playlist = await api.createPlaylist(name, tracks);
+      set(state => ({ playlists: [playlist, ...state.playlists] }));
+      return playlist;
+    }
+    return get().recoverPlaylistTracks(existing.id, tracks);
+  },
+
+  recoverPlaylistTracks: async (id, tracks) => {
+    const playlist = await api.recoverPlaylistTracks(id, tracks);
+    set(state => ({ playlists: replacePlaylist(state.playlists, playlist) }));
+    return playlist;
   },
 
   createPlaylist: async (name, tracks = []) => {

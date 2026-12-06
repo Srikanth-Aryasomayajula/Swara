@@ -294,6 +294,12 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
     return library.addToPlaylist((req.params as { pid: string }).pid, tracks);
   });
 
+  app.post("/api/playlists/:pid/recover", async (req) => {
+    const { tracks } = (req.body ?? {}) as { tracks?: unknown[] };
+    if (!Array.isArray(tracks) || tracks.length > 2000) throw new HttpError(400, msg("tracksRequired"));
+    return library.recoverPlaylistTracks((req.params as { pid: string }).pid, tracks.map(library.sanitizeTrack));
+  });
+
   app.delete("/api/playlists/:pid/tracks/:id", async (req) =>
     library.removeFromPlaylist((req.params as { pid: string }).pid, libraryTrackId(req.params)),
   );
