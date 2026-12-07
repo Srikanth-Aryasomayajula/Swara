@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { chmod, cp, mkdir, readdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -50,46 +50,31 @@ const SOURCES: Record<Component, string> = isMac
     : {
         "yt-dlp": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
         deno: "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
-        ffmpeg: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip",
+        ffmpeg: "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip",
       };
 
-const RELEASE_ASSETS: Record<Component, { repo: string; release: string }> = {
-  "yt-dlp": { repo: "yt-dlp/yt-dlp", release: "latest" },
-  deno: { repo: "denoland/deno", release: "latest" },
-  ffmpeg: {
-    repo: "BtbN/FFmpeg-Builds",
-    release: "tags/latest",
-  },
-};
-
-async function downloadSource(component: Component): Promise<{ url: string; digest?: string }> {
-  if (component === "ffmpeg" && !exe) return { url: SOURCES[component] };
-  const { repo, release } = RELEASE_ASSETS[component];
-  const name = SOURCES[component].split("/").at(-1);
-  const response = await fetch(`https://api.github.com/repos/${repo}/releases/${release}`, {
-    headers: { "user-agent": "Swara", accept: "application/vnd.github+json" },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new HttpError(502, msg("downloadFailed", { tool: component, status: response.status }));
-  const metadata = (await response.json()) as {
-    assets?: { name?: string; digest?: string | null; browser_download_url?: string }[];
-  };
-  const asset = metadata.assets?.find((item) => item.name === name);
-  if (!asset?.digest?.match(/^sha256:[a-f0-9]{64}$/i) ||
-      !asset.browser_download_url?.startsWith(`https://github.com/${repo}/releases/download/`)) {
-    throw new HttpError(502, msg("toolVerification", { tool: component }));
+async function publishedDigest(component: Component, archiveUrl: string): Promise<string> {
+  const source = SOURCES[component];
+  const name = source.slice(source.lastIndexOf("/") + 1);
+  const release = source.slice(0, -name.length);
+  const reject = () => new HttpError(502, msg("toolVerification", { tool: component }));
+  let url: string;
+  if (component === "yt-dlp") url = release + "SHA2-256SUMS";
+  else if (component === "deno") url = source + ".sha256sum";
+  else if (exe) url = release + "checksums.sha256";
+  else {
+    if (!/^https:\/\/ffmpeg\.martin-riedl\.de\/download\/(macos|linux)\/(amd64|arm64)\/[\w.-]+\/ffmpeg\.zip$/.test(archiveUrl)) {
+      throw reject();
+    }
+    url = archiveUrl + ".sha256";
   }
-  return { url: asset.browser_download_url, digest: asset.digest.slice(7).toLowerCase() };
-}
-
-async function ffmpegDigest(url: string): Promise<string> {
-  if (!/^https:\/\/ffmpeg\.martin-riedl\.de\/download\/(macos|linux)\/(amd64|arm64)\/[\w.-]+\/ffmpeg\.zip$/.test(url)) {
-    throw new HttpError(502, msg("toolVerification", { tool: "ffmpeg" }));
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw reject();
+  for (const line of (await res.text()).split(/\r?\n/)) {
+    const match = /^([a-f0-9]{64})\s+\*?(.+)$/i.exec(line.trim());
+    if (match?.[2] === name) return match[1]!.toLowerCase();
   }
-  const res = await fetch(url + ".sha256", { redirect: "error", signal: AbortSignal.timeout(15_000) });
-  const digest = res.ok ? (await res.text()).trim().match(/^[a-f0-9]{64}(?=\s|$)/i)?.[0] : null;
-  if (!digest) throw new HttpError(502, msg("toolVerification", { tool: "ffmpeg" }));
-  return digest.toLowerCase();
+  throw reject();
 }
 
 /** Moves a downloaded binary into place, executable. */
@@ -121,8 +106,7 @@ export function ensureComponent(c: Component): Promise<void> {
   const job = (async () => {
     await mkdir(bin, { recursive: true });
     const tmp = path.join(bin, `.${c}.download`);
-    const source = await downloadSource(c);
-    const res = await fetch(source.url, {
+    const res = await fetch(SOURCES[c], {
       headers: { "user-agent": "Swara" },
       redirect: "follow",
       signal: AbortSignal.timeout(10 * 60_000),
@@ -130,7 +114,7 @@ export function ensureComponent(c: Component): Promise<void> {
     if (!res.ok || !res.body) throw new HttpError(502, msg("downloadFailed", { tool: c, status: res.status }));
     state.total = Number(res.headers.get("content-length")) || 0;
 
-    const digest = source.digest ?? await ffmpegDigest(res.url).catch(async error => {
+    const digest = await publishedDigest(c, res.url).catch(async error => {
       await res.body?.cancel();
       throw error;
     });
@@ -168,16 +152,16 @@ export function ensureComponent(c: Component): Promise<void> {
       } else if (isMac || isLinux) {
         // The macOS and Linux zips hold the ffmpeg binary alone.
         const target = path.join(bin, "ffmpeg");
+        await chmod(path.join(out, "ffmpeg"), 0o755);
         await rm(target, { recursive: true, force: true });
-        await mkdir(target, { recursive: true });
-        await install(path.join(out, "ffmpeg"), path.join(target, "ffmpeg"));
+        await rename(out, target);
       } else {
         // ffmpeg-<build>/bin holds ffmpeg.exe, ffprobe.exe and the DLLs they need.
         const root = (await readdir(out)).find((d) => d.startsWith("ffmpeg"));
         if (!root) throw new HttpError(502, msg("ffmpegPackage"));
         const target = path.join(bin, "ffmpeg");
         await rm(target, { recursive: true, force: true });
-        await cp(path.join(out, root, "bin"), target, { recursive: true });
+        await rename(path.join(out, root, "bin"), target);
       }
       await rm(out, { recursive: true, force: true });
       await rm(tmp, { force: true });
