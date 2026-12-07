@@ -6,7 +6,7 @@ on:
       runner:
         description: macOS build runner
         type: choice
-        options: [macos-26, macos-15]
+        options: [macos-26, macos-15, macos-15-intel]
         default: macos-26
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
         run: |
           npm install --global pnpm@10.14.0
           pnpm install --frozen-lockfile
-      - name: Verify the Apple silicon tool setup
+      - name: Verify automatic Mac tool setup
         working-directory: server
         shell: bash
         run: |
