@@ -2,19 +2,13 @@ name: Build Swara for Mac
 
 on:
   workflow_dispatch:
-    inputs:
-      runner:
-        description: macOS build runner
-        type: choice
-        options: [macos-26, macos-15, macos-15-intel]
-        default: macos-26
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       VITE_SWARA_SYNC_URL: https://swara-portable-preview.srikant-swara.workers.dev
