@@ -70,9 +70,16 @@ async function publishedDigest(component: Component, archiveUrl: string): Promis
   }
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw reject();
-  for (const line of (await res.text()).split(/\r?\n/)) {
+  const checksum = await res.text();
+  for (const line of checksum.split(/\r?\n/)) {
     const match = /^([a-f0-9]{64})\s+\*?(.+)$/i.exec(line.trim());
     if (match?.[2] === name) return match[1]!.toLowerCase();
+  }
+  // Deno's Windows release uses PowerShell's Get-FileHash output.
+  if (component === "deno" && exe) {
+    const hash = /^Hash\s*:\s*([a-f0-9]{64})\s*$/im.exec(checksum)?.[1];
+    const filename = /^Path\s*:\s*(.+)$/im.exec(checksum)?.[1]?.trim().split(/[\\/]/).at(-1);
+    if (hash && filename === name) return hash.toLowerCase();
   }
   throw reject();
 }
