@@ -53,19 +53,19 @@ const SOURCES: Record<Component, string> = isMac
         ffmpeg: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip",
       };
 
-const WINDOWS_ASSETS: Record<Component, { repo: string; release: string; name: string }> = {
-  "yt-dlp": { repo: "yt-dlp/yt-dlp", release: "latest", name: "yt-dlp.exe" },
-  deno: { repo: "denoland/deno", release: "latest", name: "deno-x86_64-pc-windows-msvc.zip" },
+const RELEASE_ASSETS: Record<Component, { repo: string; release: string }> = {
+  "yt-dlp": { repo: "yt-dlp/yt-dlp", release: "latest" },
+  deno: { repo: "denoland/deno", release: "latest" },
   ffmpeg: {
     repo: "BtbN/FFmpeg-Builds",
     release: "tags/latest",
-    name: "ffmpeg-master-latest-win64-lgpl-shared.zip",
   },
 };
 
 async function downloadSource(component: Component): Promise<{ url: string; digest?: string }> {
-  if (process.platform !== "win32") return { url: SOURCES[component] };
-  const { repo, release, name } = WINDOWS_ASSETS[component];
+  if (component === "ffmpeg" && !exe) return { url: SOURCES[component] };
+  const { repo, release } = RELEASE_ASSETS[component];
+  const name = SOURCES[component].split("/").at(-1);
   const response = await fetch(`https://api.github.com/repos/${repo}/releases/${release}`, {
     headers: { "user-agent": "Swara", accept: "application/vnd.github+json" },
     signal: AbortSignal.timeout(15_000),
@@ -80,6 +80,16 @@ async function downloadSource(component: Component): Promise<{ url: string; dige
     throw new HttpError(502, msg("toolVerification", { tool: component }));
   }
   return { url: asset.browser_download_url, digest: asset.digest.slice(7).toLowerCase() };
+}
+
+async function ffmpegDigest(url: string): Promise<string> {
+  if (!/^https:\/\/ffmpeg\.martin-riedl\.de\/download\/(macos|linux)\/(amd64|arm64)\/[\w.-]+\/ffmpeg\.zip$/.test(url)) {
+    throw new HttpError(502, msg("toolVerification", { tool: "ffmpeg" }));
+  }
+  const res = await fetch(url + ".sha256", { redirect: "error", signal: AbortSignal.timeout(15_000) });
+  const digest = res.ok ? (await res.text()).trim().match(/^[a-f0-9]{64}(?=\s|$)/i)?.[0] : null;
+  if (!digest) throw new HttpError(502, msg("toolVerification", { tool: "ffmpeg" }));
+  return digest.toLowerCase();
 }
 
 /** Moves a downloaded binary into place, executable. */
@@ -112,20 +122,28 @@ export function ensureComponent(c: Component): Promise<void> {
     await mkdir(bin, { recursive: true });
     const tmp = path.join(bin, `.${c}.download`);
     const source = await downloadSource(c);
-    const res = await fetch(source.url, { headers: { "user-agent": "Swara" }, redirect: "follow" });
+    const res = await fetch(source.url, {
+      headers: { "user-agent": "Swara" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(10 * 60_000),
+    });
     if (!res.ok || !res.body) throw new HttpError(502, msg("downloadFailed", { tool: c, status: res.status }));
     state.total = Number(res.headers.get("content-length")) || 0;
 
-    const hash = source.digest ? createHash("sha256") : null;
+    const digest = source.digest ?? await ffmpegDigest(res.url).catch(async error => {
+      await res.body?.cancel();
+      throw error;
+    });
+    const hash = createHash("sha256");
     const count = new Transform({
       transform(chunk: Buffer, _enc, done) {
         state.received += chunk.length;
-        hash?.update(chunk);
+        hash.update(chunk);
         done(null, chunk);
       },
     });
     await pipeline(Readable.fromWeb(res.body as never), count, createWriteStream(tmp));
-    if (hash && hash.digest("hex") !== source.digest) {
+    if (hash.digest("hex") !== digest) {
       await rm(tmp, { force: true });
       throw new HttpError(502, msg("toolVerification", { tool: c }));
     }
@@ -179,7 +197,13 @@ export function ensureComponent(c: Component): Promise<void> {
   return job;
 }
 
-/** What playback needs: yt-dlp and Deno. FFmpeg (HD and some videos) can follow in the background. */
 export async function ensureEssentials(): Promise<void> {
   await Promise.all([ensureComponent("yt-dlp"), ensureComponent("deno")]);
+}
+
+/** Provision every desktop tool. Wait for in-flight installs before offering a retry. */
+export async function ensureDesktopTools(): Promise<void> {
+  const results = await Promise.allSettled([ensureComponent("yt-dlp"), ensureComponent("deno"), ensureComponent("ffmpeg")]);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure?.status === "rejected") throw failure.reason;
 }

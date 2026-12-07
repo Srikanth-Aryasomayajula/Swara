@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { DONATE_URL, MAINTAINER } from "../lib/donate";
+import { checkAppUpdate, openSwaraDownloads, useAppUpdates } from "../lib/appUpdates";
 import { capabilities, type Channel } from "../lib/api";
 import { desktop } from "../lib/desktop";
 import { cn } from "../lib/format";
@@ -93,6 +94,31 @@ function SettingsDivider() {
   return <hr className="mx-3 h-1 shrink-0 rounded-full border-0 bg-accent" />;
 }
 
+function AboutSwara() {
+  const { status, version } = useAppUpdates();
+  return (
+    <section className="grid gap-2">
+      <h3 className="font-semibold">About Swara</h3>
+      <p className="text-sm text-fg-2">Ad-free, subscription-free music.</p>
+      <p className="text-sm text-fg-2">Swara {__APP_VERSION__} · Maintained by {MAINTAINER}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="rounded-full bg-surface-3 px-3 py-2 text-sm disabled:opacity-50"
+          disabled={status === "checking"} onClick={() => void checkAppUpdate()}>
+          {status === "checking" ? "Checking for updates…" : "Check for updates"}
+        </button>
+        {version && <button type="button" className="rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-ink"
+          onClick={openSwaraDownloads}>Get Swara {version}</button>}
+      </div>
+      <div className="text-sm text-fg-2" role="status">
+        {status === "current" && "You have the latest version."}
+        {status === "available" && `An update to Swara ${version} is available.`}
+        {status === "error" && "Couldn’t check the Swara website. Try again when you’re online."}
+      </div>
+      <a className="w-fit text-sm text-accent-text underline" href={DONATE_URL} target="_blank" rel="noopener noreferrer">Support the project</a>
+    </section>
+  );
+}
+
 export function SettingsDialog() {
   const open = useUi((s) => s.settingsOpen);
   const setOpen = useUi((s) => s.setSettingsOpen);
@@ -160,11 +186,6 @@ export function SettingsDialog() {
           <AccentPicker />
         </section>
 
-        <div className="grid gap-1">
-          <p className="text-sm text-fg-2">Swara {__APP_VERSION__} · Maintained by {MAINTAINER}</p>
-          <a className="w-fit text-sm text-accent-text underline" href={DONATE_URL} target="_blank" rel="noopener noreferrer">Support the project</a>
-        </div>
-
         <SettingsDivider />
         <PlaybackSection />
         <ListeningSettings />
@@ -176,6 +197,9 @@ export function SettingsDialog() {
         <BackupSection />
 
         <SpotifyImport />
+
+        <SettingsDivider />
+        <AboutSwara />
 
         {capabilities.engineSettings && <SettingsDivider />}
         {capabilities.engineSettings && (

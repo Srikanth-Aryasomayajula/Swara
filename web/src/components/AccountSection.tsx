@@ -24,12 +24,16 @@ async function avatar(file: File) {
 
 export function AccountSection() {
   const { session, status, busy, needsChoice, attempt, authStatus } = useAccount();
-  const [form, setForm] = useState<Profile>(session?.profile ?? empty);
+  const [draft, setForm] = useState<Profile | null>(null);
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   useEffect(() => { void freshProfile().catch(() => {}); }, []);
-  useEffect(() => { setForm(session?.profile ?? empty); }, [session]);
+  useEffect(() => { setForm(null); }, [session?.id]);
+  const profile = session?.profile ?? empty;
+  const form = draft ?? profile;
+  const complete = Boolean(profile.name && profile.lastName && profile.age);
+  const editing = !complete || draft !== null;
   async function run(action: () => Promise<void>) {
     setWorking(true);
     setMessage("");
@@ -55,9 +59,19 @@ export function AccountSection() {
       {session.method && <p>Sign-in method · {session.method === "google" ? "Google" : "Swara email and password"}</p>}
       {!session.email && <p>Sign out and sign back in to show your email and sign-in method on this device.</p>}
     </div>}
-    {session && <form className="grid gap-2 text-sm" onSubmit={event => {
+    {session && !editing && <div className="grid gap-2 text-sm">
+      {profile.photo && <img className="size-12 rounded-full object-cover" alt="Profile photo" src={profile.photo} />}
+      <dl className="grid grid-cols-2 gap-2">
+        <div><dt className="text-fg-2">First name</dt><dd className="break-words">{profile.name}</dd></div>
+        <div><dt className="text-fg-2">Last name</dt><dd className="break-words">{profile.lastName}</dd></div>
+        <div><dt className="text-fg-2">Age</dt><dd>{profile.age}</dd></div>
+        <div><dt className="text-fg-2">Gender</dt><dd>{profile.gender || "—"}</dd></div>
+      </dl>
+      <button type="button" className={action} disabled={working || busy} onClick={() => setForm(profile)}>Edit Profile</button>
+    </div>}
+    {session && editing && <form className="grid gap-2 text-sm" onSubmit={event => {
       event.preventDefault();
-      void run(async () => { await saveProfile(form); setMessage("Profile saved."); await syncAccount(); });
+      void run(async () => { await saveProfile(form); setForm(null); setMessage("Profile saved."); await syncAccount(); });
     }}>
       {!session.profile.name && <p>Add your first name to finish setting up sync.</p>}
         <label>First name *<input className={field} value={form.name} required maxLength={100} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
@@ -71,9 +85,12 @@ export function AccountSection() {
           <button type="button" className={action} onClick={() => setForm({ ...form, photo: "" })}>Remove photo</button></div>}
         <label>Avatar<input className="block max-w-full" type="file" accept="image/*" onChange={event => {
           const file = event.target.files?.[0];
-          if (file) void run(async () => { const photo = await avatar(file); setForm(current => ({ ...current, photo })); });
+          if (file) void run(async () => { const photo = await avatar(file); setForm(current => ({ ...(current ?? form), photo })); });
         }} /></label>
-      <button className={action} disabled={working || busy}>Save profile</button>
+      <div className="flex flex-wrap gap-2">
+        <button className={action} disabled={working || busy}>Save Profile</button>
+        {complete && <button type="button" className={action} disabled={working} onClick={() => setForm(null)}>Cancel</button>}
+      </div>
     </form>}
     {session && <>
       <p className="text-sm" role="status">{busy ? "Syncing…" : status}</p>

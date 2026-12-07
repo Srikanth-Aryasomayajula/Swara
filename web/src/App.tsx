@@ -16,6 +16,7 @@ import { SleepTimerDialog } from "./components/SleepTimer";
 import { Toasts } from "./components/Toasts";
 import { TrackMenu } from "./components/TrackMenu";
 import { startAccountSync } from "./lib/account";
+import { monitorAppUpdates } from "./lib/appUpdates";
 import { FloatingVideo, Theater } from "./components/Video";
 import { MD, useMediaQuery } from "./hooks/useMediaQuery";
 import { useShortcuts } from "./hooks/useShortcuts";
@@ -41,6 +42,7 @@ const SHEET_HASH = `#${NOW_PLAYING_HASH}`;
 
 export default function App() {
   useEffect(startAccountSync, []);
+  useEffect(monitorAppUpdates, []);
   const location = useLocation();
   const legacy = legacyRedirect(location.pathname, location.search, location.hash);
   const navigate = useNavigate();

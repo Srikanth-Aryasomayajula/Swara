@@ -61,7 +61,7 @@ export async function proxyStream(req: FastifyRequest, reply: FastifyReply, id: 
     const started = Date.now();
     const deadline = holdDeadline(fmt);
     let res = await request(fmt);
-    while (res.status === 403 && Date.now() < deadline) {
+    while (fmt.formatId !== "direct" && res.status === 403 && Date.now() < deadline) {
       await res.body?.cancel();
       await sleep(HOLD_POLL_MS, undefined, { signal: controller.signal });
       res = await request(fmt);

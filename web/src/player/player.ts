@@ -304,7 +304,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     gain = gains.get(mediaId) ?? 1;
     applyVolume();
     media.muted = s.muted;
-    if (!track.audioUrl && !gains.has(mediaId)) {
+    if (s.normalize && !track.audioUrl && !gains.has(mediaId)) {
       void loadGain(mediaId).then((g) => {
         if (loadToken !== token) return;
         gain = g;
@@ -375,7 +375,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     if (!upcoming || upcoming.audioUrl) return;
     if (s.preferVideo) void lookupClip(upcoming).then((id) => api.prepare(id ?? upcoming.id).catch(() => {}));
     else api.prepare(upcoming.id).catch(() => {});
-    void loadGain(upcoming.id);
+    if (s.normalize) void loadGain(upcoming.id);
   }
 
   function onStarted() {
@@ -796,6 +796,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
     setNormalize: (normalize) => {
       set({ normalize });
       applyVolume();
+      const s = get();
+      const track = s.queue[s.index];
+      if (normalize && track && !track.audioUrl) {
+        const current = token;
+        const id = mediaIdFor(track, s.mediaKind);
+        void loadGain(id).then(value => {
+          if (current !== token || !get().normalize) return;
+          gain = value;
+          applyVolume();
+        });
+      }
     },
 
     setSkipNonMusic: (skipNonMusic) => set({ skipNonMusic }),

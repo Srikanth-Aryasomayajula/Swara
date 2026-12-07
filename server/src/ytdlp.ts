@@ -152,10 +152,10 @@ const resolvedAt = new Map<string, Resolved>();
 let directClients: string[] | null = null;
 let directClientsAt = 0;
 
-async function clientsForDirect(): Promise<string[]> {
+function clientsForDirect(): string[] {
   if (Date.now() - directClientsAt > 6 * 3600_000) {
     directClientsAt = Date.now();
-    directClients = (await fetchRemoteClients()) ?? directClients;
+    void fetchRemoteClients().then(remote => { if (remote) directClients = remote; });
   }
   return directClients ?? DEFAULT_CLIENTS;
 }
@@ -169,7 +169,7 @@ async function resolveDirect(id: string, ytdlpError: unknown): Promise<Resolved>
   // Removed, private or age-restricted videos won't play any other way either.
   if (ytdlpError instanceof HttpError && (ytdlpError.status === 403 || ytdlpError.status === 404)) throw ytdlpError;
   try {
-    const direct = await directAudio(id, await clientsForDirect());
+    const direct = await directAudio(id, clientsForDirect());
     return {
       id,
       title: direct.title,
@@ -233,7 +233,7 @@ export async function resolveAudio(id: string): Promise<StreamFormat> {
     const hit = directResolved.get(id);
     if (hit && hit.expiresAt > Date.now()) return hit;
     try {
-      const d = await directAudio(id, await clientsForDirect());
+      const d = await directAudio(id, clientsForDirect());
       const fmt = { formatId: "direct", url: d.url, headers: {}, mime: d.mime, expiresAt: d.expiresAt - 10 * 60_000 };
       directResolved.set(id, fmt);
       return fmt;

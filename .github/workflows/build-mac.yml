@@ -21,6 +21,15 @@ jobs:
         run: |
           npm install --global pnpm@10.14.0
           pnpm install --frozen-lockfile
+      - name: Verify the Apple silicon tool setup
+        working-directory: server
+        shell: bash
+        run: |
+          export MUSIKE_BIN_DIR="$RUNNER_TEMP/swara-tools"
+          node --import tsx --input-type=module -e 'import { ensureDesktopTools } from "./src/bootstrap.ts"; await ensureDesktopTools();'
+          "$MUSIKE_BIN_DIR/yt-dlp" --version
+          "$MUSIKE_BIN_DIR/deno" --version
+          "$MUSIKE_BIN_DIR/ffmpeg/ffmpeg" -version
       - name: Build Apple silicon and Intel disk images
         run: pnpm --filter swara-desktop dist:mac
       - name: Inspect the packages

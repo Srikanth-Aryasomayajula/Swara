@@ -31,7 +31,8 @@ if (!app.requestSingleInstanceLock()) {
 const userData = app.getPath("userData");
 process.env.MUSIKE_DATA_DIR = path.join(userData, "data");
 process.env.MUSIKE_CACHE_DIR = path.join(userData, "cache");
-process.env.MUSIKE_BIN_DIR = path.join(userData, "bin");
+process.env.MUSIKE_BIN_DIR = path.join(userData, "bin", app.getVersion(), process.arch);
+process.env.MUSIKE_DIRECT_AUDIO ??= "first";
 process.env.MUSIKE_WEB_DIST = app.isPackaged ? path.join(process.resourcesPath, "web") : path.resolve(here, "..", "..", "web", "dist");
 
 // A copy of the library from before each update, in userData/backups (the installer makes one too).
@@ -227,17 +228,15 @@ let server: RunningServer | null = null;
 async function launch() {
   const splash = createSplash();
   const s = await loadServer();
-  // Show progress while yt-dlp and Deno download on the first launch.
+  // Show progress while the private playback tools are provisioned.
   const report = setInterval(() => {
     splash.webContents.executeJavaScript(`window.update(${JSON.stringify(s.downloads(lang))})`).catch(() => {});
   }, 250);
 
   try {
     await s.refreshTools();
-    await s.ensureEssentials();
+    await s.ensureDesktopTools();
     server ??= await s.startServer({ port: PORT, host: "127.0.0.1", portFallback: true, desktopOnly: true });
-    // FFmpeg is only needed for HD and some videos: fetch it in the background.
-    s.ensureComponent("ffmpeg").catch(() => {});
   } catch (err) {
     clearInterval(report);
     const message = JSON.stringify(err instanceof s.HttpError ? s.tr(lang, err.text) : (err as Error).message);

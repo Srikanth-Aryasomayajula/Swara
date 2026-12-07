@@ -135,10 +135,10 @@
       const mb = (n) => (n / 1048576).toFixed(1);
 
       window.update = (state) => {
-        const essentials = Object.entries(state).filter(([k]) => k !== "ffmpeg");
-        if (!essentials.length) return;
+        const components = Object.entries(state);
+        if (!components.length || document.getElementById("status").classList.contains("error")) return;
         document.getElementById("status").textContent = t.downloading;
-        document.getElementById("rows").innerHTML = essentials
+        document.getElementById("rows").innerHTML = components
           .map(([key, s]) => {
             const pct = s.total ? Math.round((s.received / s.total) * 100) : 0;
             const label = s.status === "done" ? t.ready : s.status === "extracting" ? t.extracting : s.total ? t.of(mb(s.received), mb(s.total)) : `${mb(s.received)} MB`;

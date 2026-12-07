@@ -1,7 +1,7 @@
 {
   "name": "swara-desktop",
   "productName": "Swara",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "Your music, uninterrupted.",
   "author": "Venkata Srikanth Aryasomayajula",
   "desktopName": "swara.desktop",
@@ -123,7 +123,7 @@
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "shortcutName": "Swara",
-      "runAfterFinish": false,
+      "runAfterFinish": true,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerLanguages": [
