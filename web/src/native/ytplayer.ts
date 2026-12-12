@@ -11,6 +11,7 @@ interface ResolveResult {
   duration: number;
   error?: string;
   code?: string;
+  diagnostics?: string[];
 }
 
 interface MessageBridge {

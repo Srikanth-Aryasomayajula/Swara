@@ -1,5 +1,6 @@
 import AVFoundation
 import Capacitor
+import UIKit
 import WebKit
 
 /// Plays audio natively, so the music doesn't go through the web view's media stack.
@@ -12,7 +13,7 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
     /// Durations as YouTube reported them, by stream URL. AVPlayer often guesses twice the real length for these
     /// audio-only streams, which would show a seven-minute song as fourteen.
-    private static var knownDurations: [String: Double] = [:]
+    private static var streamMetadata: [String: (duration: Double, userAgent: String)] = [:]
     private var player: AVPlayer?
     private var playbackSpeed: Float = 1
     private var item: AVPlayerItem?
@@ -29,10 +30,9 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         self.webView = webView
     }
 
-    static func remember(url: String, duration: Double) {
-        guard duration > 0 else { return }
-        knownDurations[url] = duration
-        if knownDurations.count > 40 { knownDurations.removeAll() }
+    static func remember(url: String, duration: Double, userAgent: String) {
+        if streamMetadata.count >= 40 { streamMetadata.removeAll(keepingCapacity: true) }
+        streamMetadata[url] = (duration, userAgent)
     }
 
     // MARK: - What the web app sends
@@ -58,6 +58,10 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
             setRate(Float(body["value"] as? Double ?? 1))
         case "muted":
             player?.isMuted = body["value"] as? Bool ?? false
+        case "copyPlaybackLog":
+            if let text = body["text"] as? String, text.count <= 16_000 {
+                UIPasteboard.general.string = text
+            }
         default:
             break
         }
@@ -72,10 +76,17 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
             emit("error", ["message": "No stream"])
             return
         }
-        let asset = AVURLAsset(url: url)
+        let metadata = Self.streamMetadata[link]
+        var options: [String: Any] = [:]
+        if #available(iOS 16.0, *), let metadata {
+            options[AVURLAssetHTTPUserAgentKey] = metadata.userAgent
+        }
+        let asset = AVURLAsset(url: url, options: options)
+        let host = url.host ?? "local media"
+        emit("diagnostic", ["message": "AVPlayer opened \(host), User-Agent: \(options.isEmpty ? "system default" : "matched to resolver")"])
         reportedFailure = false
         let newItem = AVPlayerItem(asset: asset)
-        knownDuration = Self.knownDurations[link]
+        knownDuration = metadata.flatMap { $0.duration > 0 ? $0.duration : nil }
         // Keep a visible amount ahead of the playhead, so the buffered part of the progress bar means something.
         newItem.preferredForwardBufferDuration = 30
         ended = false
@@ -135,11 +146,20 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         }
         guard failedItem === item, !reportedFailure else { return }
         reportedFailure = true
-        let status = failedItem.errorLog()?.events.last?.errorStatusCode ?? 0
+        let event = failedItem.errorLog()?.events.last
+        let status = event?.errorStatusCode ?? 0
+        let failure = (error ?? failedItem.error) as NSError?
+        let underlying = failure?.userInfo[NSUnderlyingErrorKey] as? NSError
+        let details = [
+            failure.map { "\($0.domain) \($0.code): \($0.localizedDescription)" },
+            underlying.map { "underlying \($0.domain) \($0.code): \($0.localizedDescription)" },
+            event.map { "media log \($0.errorDomain) \($0.errorStatusCode)" },
+        ].compactMap { $0 }.joined(separator: " | ")
+        emit("diagnostic", ["message": details.isEmpty ? "AVPlayer failed without an error code." : "AVPlayer failed: \(details)"])
         let reason: String
         if (400...599).contains(status) {
             reason = "The audio server returned HTTP \(status)."
-        } else if let failure = (error ?? failedItem.error) as NSError? {
+        } else if let failure {
             reason = "\(failure.localizedDescription) (\(failure.domain) \(failure.code))"
         } else {
             reason = "The iPhone player could not read this stream."

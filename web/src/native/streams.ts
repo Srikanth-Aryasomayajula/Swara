@@ -3,6 +3,7 @@ import { DEFAULT_CLIENTS, directAudio, fetchRemoteClients, validClients, type Di
 import { msg, tr } from "../../../server/src/i18n";
 import { getLang } from "../i18n";
 import { ApiError } from "../lib/apiTypes";
+import { recordPlaybackDiagnostic } from "../lib/playbackDiagnostics";
 import { config } from "./shims/config";
 import { nativeResolverAvailable, resolveNatively } from "./ytplayer";
 
@@ -49,7 +50,11 @@ async function resolveOnIos(id: string, failedUrl?: string): Promise<DirectAudio
   if (!nativeResolverAvailable()) return null;
   try {
     const r = await resolveNatively(id, getLang(), config.location, failedUrl);
-    if (r.error || !r.url) return null;
+    r.diagnostics?.forEach(recordPlaybackDiagnostic);
+    if (r.error || !r.url || r.url === failedUrl) {
+      if (failedUrl) throw new ApiError(502, r.error || "YouTube didn’t return a fresh audio link.");
+      return null;
+    }
     const expire = Number(new URL(r.url).searchParams.get("expire")) * 1000;
     return {
       url: r.url,
@@ -58,22 +63,25 @@ async function resolveOnIos(id: string, failedUrl?: string): Promise<DirectAudio
       duration: r.duration,
       expiresAt: expire || Date.now() + 3 * 3600_000,
     };
-  } catch {
+  } catch (error) {
+    if (failedUrl) {
+      recordPlaybackDiagnostic(`${id} retry failed: ${(error as Error).message}`);
+      throw error;
+    }
+    recordPlaybackDiagnostic(`${id} native resolver did not finish. Trying the JavaScript resolver.`);
     return null;
   }
 }
 
 async function resolve(id: string, failedUrl?: string): Promise<DirectAudio> {
   const native = await resolveOnIos(id, failedUrl);
-  if (native && native.url !== failedUrl) {
-    cache.set(id, native);
-    return native;
-  }
+  if (native) return native;
   try {
     const resolved = await directAudio(id, clients, getLang());
-    cache.set(id, resolved);
+    recordPlaybackDiagnostic(`${id} JavaScript resolver returned an audio URL.`);
     return resolved;
   } catch (e) {
+    recordPlaybackDiagnostic(`${id} JavaScript resolver did not return an audio URL.`);
     throw new ApiError(404, (e as Error).message || tr(getLang(), msg("noAudio")));
   }
 }
@@ -81,11 +89,18 @@ async function resolve(id: string, failedUrl?: string): Promise<DirectAudio> {
 /** A track's stream, from cache while its URL is still good for a minute or more. */
 export function resolveAudio(id: string, failedUrl?: string): Promise<DirectAudio> {
   if (failedUrl) forgetUrl(failedUrl);
-  const hit = cache.get(id);
+  const retry = ios && Boolean(failedUrl);
+  const hit = retry ? undefined : cache.get(id);
   if (hit && hit.expiresAt - Date.now() > 60_000) return Promise.resolve(hit);
-  let job = inflight.get(id);
+  let job = retry ? undefined : inflight.get(id);
   if (!job) {
-    job = resolve(id, failedUrl).finally(() => inflight.delete(id));
+    const request = resolve(id, failedUrl).then(result => {
+      if (inflight.get(id) === request) cache.set(id, result);
+      return result;
+    }).finally(() => {
+      if (inflight.get(id) === request) inflight.delete(id);
+    });
+    job = request;
     inflight.set(id, job);
   }
   return job;

@@ -1,7 +1,10 @@
 import { useT } from "../i18n";
 import { desktop } from "../lib/desktop";
+import { copyPlaybackLog } from "../lib/audio";
+import { hasPlaybackDiagnostics, usePlaybackDiagnostics } from "../lib/playbackDiagnostics";
 import { cn } from "../lib/format";
 import { usePlayer } from "../player/player";
+import { toast } from "../stores/ui";
 
 /** An on/off setting with a line saying what it does. Same look as "Autoplay radio" in the queue. */
 export function SwitchRow({
@@ -49,12 +52,24 @@ export function PlaybackSection() {
   const setSkipNonMusic = usePlayer((s) => s.setSkipNonMusic);
   const discord = usePlayer((s) => s.discord);
   const setDiscord = usePlayer((s) => s.setDiscord);
+  const diagnostics = usePlaybackDiagnostics((s) => s.lines);
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-fg-3">{t.settings.playback}</h3>
       <SwitchRow label={t.settings.normalize} body={t.settings.normalizeBody} checked={normalize} onChange={setNormalize} />
       <SwitchRow label={t.settings.skipNonMusic} body={t.settings.skipNonMusicBody} checked={skipNonMusic} onChange={setSkipNonMusic} />
       {desktop?.setPresence && <SwitchRow label={t.settings.discord} body={t.settings.discordBody} checked={discord} onChange={setDiscord} />}
+      {hasPlaybackDiagnostics && (
+        <button type="button" disabled={!diagnostics.length}
+          className="w-fit rounded-full bg-surface-3 px-3 py-2 text-sm disabled:opacity-50"
+          onClick={() => {
+            if (copyPlaybackLog([`Swara ${__APP_VERSION__} iPhone playback log`, ...diagnostics].join("\n"))) {
+              toast("Playback log copied.");
+            }
+          }}>
+          Copy playback log
+        </button>
+      )}
     </section>
   );
 }

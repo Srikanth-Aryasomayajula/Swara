@@ -2,6 +2,11 @@ name: Build Swara for iPhone
 
 on:
   workflow_dispatch:
+    inputs:
+      artifact_public_key:
+        description: Base64-encoded public key for the encrypted iPhone test build
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -42,12 +47,35 @@ jobs:
           xcrun lipo "$app/$exe" -verify_arch arm64
           xcrun vtool -show-build "$app/$exe" | tee "$unpacked/build-platform.txt"
           grep -Eiq '^[[:space:]]*platform[[:space:]]+(IOS|2)[[:space:]]*$' "$unpacked/build-platform.txt"
-          cp "${ipa[0]}" LICENSE iphone-artifact/
-          cd iphone-artifact
-          shasum -a 256 ./*.ipa > SHA256SUMS.txt
+          cp "${ipa[0]}" iphone-artifact/
+      - name: Encrypt the test IPA
+        env:
+          SWARA_IPA_PUBLIC_KEY: ${{ inputs.artifact_public_key }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes } from 'node:crypto';
+          import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+
+          const dir = 'iphone-artifact';
+          const ipa = readdirSync(dir).find(name => name.endsWith('.ipa'));
+          const clear = readFileSync(`${dir}/${ipa}`);
+          const publicKey = createPublicKey({
+            key: Buffer.from(process.env.SWARA_IPA_PUBLIC_KEY, 'base64'), format: 'der', type: 'spki'
+          });
+          const key = randomBytes(32);
+          const nonce = randomBytes(12);
+          const cipher = createCipheriv('aes-256-gcm', key, nonce);
+          const encrypted = Buffer.concat([cipher.update(clear), cipher.final()]);
+          const wrappedKey = publicEncrypt({ key: publicKey, oaepHash: 'sha256' }, key);
+          writeFileSync(`${dir}/${ipa}.sealed`, Buffer.concat([nonce, cipher.getAuthTag(), wrappedKey, encrypted]));
+          writeFileSync(`${dir}/SHA256SUMS.txt`, `${createHash('sha256').update(clear).digest('hex')}  ${ipa}\n`);
+          JS
       - uses: actions/upload-artifact@v6
         with:
           name: Swara-iPhone
-          path: iphone-artifact
+          path: |
+            iphone-artifact/*.sealed
+            iphone-artifact/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7

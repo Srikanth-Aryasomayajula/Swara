@@ -1,3 +1,5 @@
+import { recordPlaybackDiagnostic } from "./playbackDiagnostics";
+
 /**
  * The audio element the player drives.
  *
@@ -22,6 +24,12 @@ interface NativePayload {
 
 const nativeBridge = (globalThis as { webkit?: { messageHandlers?: { musikeAudio?: Bridge } } }).webkit?.messageHandlers
   ?.musikeAudio;
+
+export function copyPlaybackLog(text: string): boolean {
+  if (!nativeBridge) return false;
+  nativeBridge.postMessage({ cmd: "copyPlaybackLog", text });
+  return true;
+}
 
 class Buffered {
   constructor(private to: number) {}
@@ -164,6 +172,9 @@ class NativeAudio extends EventTarget {
 
   private fromNative(event: string, data: NativePayload) {
     switch (event) {
+      case "diagnostic":
+        if (data.message) recordPlaybackDiagnostic(data.message);
+        break;
       case "ready":
         this._duration = data.duration ?? NaN;
         this.readyState = 4;

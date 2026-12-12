@@ -54,28 +54,34 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
 
     /// The player, with a visitor id YouTube accepts.
     private func resolve(videoId: String, lang: String, region: String, failedURL: String?, done: @escaping ([String: Any]) -> Void) {
-        visitor(lang: lang, region: region) { [weak self] visitorData in
+        visitor(lang: lang, region: region, fresh: failedURL != nil) { [weak self] visitorData, guestStatus in
             guard let self else { return }
-            self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: 0, failedURL: failedURL, done: done)
+            let diagnostics = ["\(videoId) \(failedURL == nil ? "initial" : "retry") guest ID: \(guestStatus)"]
+            if visitorData.isEmpty && failedURL != nil {
+                done(["error": "YouTube didn’t issue a guest ID for the retry.", "diagnostics": diagnostics])
+                return
+            }
+            self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: 0, failedURL: failedURL, diagnostics: diagnostics, done: done)
         }
     }
 
     private func tryClient(
         videoId: String, visitorData: String, lang: String, region: String, at index: Int,
-        failedURL: String?, done: @escaping ([String: Any]) -> Void
+        failedURL: String?, diagnostics: [String], done: @escaping ([String: Any]) -> Void
     ) {
         guard index < Self.clients.count else {
-            NSLog("Musike: every YouTube client was refused for %@", videoId)
-            done(["error": "YouTube asked for an anti-bot check.", "code": "bot_check"])
+            done(["error": "YouTube didn’t provide a usable audio stream.", "diagnostics": diagnostics])
             return
         }
         let client = Self.clients[index]
         let body = playerBody(videoId: videoId, visitorData: visitorData, lang: lang, region: region, client: client)
-        post(Self.playerURL, body, client: client) { [weak self] result in
+        post(Self.playerURL, body, client: client) { [weak self] result, transport in
             guard let self else { return }
-            let status = (result?["playabilityStatus"] as? [String: Any])?["status"] as? String ?? "no answer"
+            let rawStatus = (result?["playabilityStatus"] as? [String: Any])?["status"] as? String ?? ""
+            let status = rawStatus.range(of: #"^[A-Z_]{1,40}$"#, options: .regularExpression) == nil ? "unknown" : rawStatus
+            let events = diagnostics + ["\(videoId) \(client.name) \(transport) playability \(status)"]
             guard status == "OK" else {
-                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, failedURL: failedURL, done: done)
+                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, failedURL: failedURL, diagnostics: events, done: done)
                 return
             }
             let details = result?["videoDetails"] as? [String: Any] ?? [:]
@@ -87,17 +93,18 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
             let available = formats.filter { ($0["url"] as? String) != failedURL }
             let alternate = failedFormat.flatMap { tag in available.first { String(Self.int($0["itag"])) != tag } }
             guard let best = alternate ?? available.first, let url = best["url"] as? String else {
-                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, failedURL: failedURL, done: done)
+                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, failedURL: failedURL, diagnostics: events + ["\(videoId) \(client.name): no usable AAC URL"], done: done)
                 return
             }
             DispatchQueue.main.async {
-                MusikeAudio.remember(url: url, duration: Double(Self.int(details["lengthSeconds"])))
+                MusikeAudio.remember(url: url, duration: Double(Self.int(details["lengthSeconds"])), userAgent: Self.userAgent)
             }
             done([
                 "url": url,
                 "mime": best["mimeType"] as? String ?? "audio/mp4",
                 "title": details["title"] as? String ?? "",
                 "duration": Self.int(details["lengthSeconds"]),
+                "diagnostics": events + ["\(videoId) \(client.name): selected AAC format \(Self.int(best["itag"]))"],
             ])
         }
     }
@@ -131,26 +138,28 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
     }
 
     /// The visitor id YouTube handed this install, kept for a day; a request without one is bot-checked.
-    private func visitor(lang: String, region: String, done: @escaping (String) -> Void) {
+    private func visitor(lang: String, region: String, fresh: Bool, done: @escaping (String, String) -> Void) {
         let defaults = UserDefaults.standard
         let age = Date().timeIntervalSince1970 - defaults.double(forKey: Self.visitorAgeKey)
-        if let cached = defaults.string(forKey: Self.visitorKey), !cached.isEmpty, age < Self.visitorTTL {
-            done(cached)
+        if !fresh, let cached = defaults.string(forKey: Self.visitorKey), !cached.isEmpty, age < Self.visitorTTL {
+            done(cached, "cached")
             return
         }
-        post(Self.visitorURL, ["context": ["client": client(lang: lang, region: region)]], client: Self.clients[0]) { [weak self] json in
-            let fresh = ((json?["responseContext"] as? [String: Any])?["visitorData"] as? String) ?? ""
-            if !fresh.isEmpty {
-                defaults.set(fresh, forKey: Self.visitorKey)
+        post(Self.visitorURL, ["context": ["client": client(lang: lang, region: region)]], client: Self.clients[0]) { json, transport in
+            let issued = ((json?["responseContext"] as? [String: Any])?["visitorData"] as? String) ?? ""
+            if !issued.isEmpty {
+                defaults.set(issued, forKey: Self.visitorKey)
                 defaults.set(Date().timeIntervalSince1970, forKey: Self.visitorAgeKey)
+                done(issued, "\(transport), issued by YouTube")
+                return
             }
-            done(fresh.isEmpty ? (defaults.string(forKey: Self.visitorKey) ?? "") : fresh)
-            _ = self
+            let cached = fresh ? "" : (defaults.string(forKey: Self.visitorKey) ?? "")
+            done(cached, "\(transport), \(cached.isEmpty ? "no guest ID" : "using previous guest ID")")
         }
     }
 
-    private func post(_ url: URL, _ body: [String: Any], client: (name: String, version: String, id: String), done: @escaping ([String: Any]?) -> Void) {
-        var request = URLRequest(url: url)
+    private func post(_ url: URL, _ body: [String: Any], client: (name: String, version: String, id: String), done: @escaping ([String: Any]?, String) -> Void) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.httpMethod = "POST"
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         request.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -159,13 +168,17 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
         request.setValue("2", forHTTPHeaderField: "X-Goog-Api-Format-Version")
         request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        URLSession(configuration: .ephemeral).downloadTask(with: request) { fileURL, _, error in
-            guard error == nil, let fileURL, let data = try? Data(contentsOf: fileURL) else {
-                done(nil)
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: request) { data, response, error in
+            if let error = error as NSError? {
+                done(nil, "\(error.domain) \(error.code)")
                 return
             }
-            done(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let http = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            done(json, http == 0 ? "no HTTP response" : "HTTP \(http)")
         }.resume()
+        session.finishTasksAndInvalidate()
     }
 
     private static func int(_ value: Any?) -> Int {
