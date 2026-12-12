@@ -77,6 +77,9 @@ class NativeAudio extends EventTarget {
 
   set src(value: string) {
     this._src = value;
+    this._position = 0;
+    this._seekTarget = null;
+    this._duration = NaN;
     this._ended = false;
     this.error = null;
     this.readyState = 0;

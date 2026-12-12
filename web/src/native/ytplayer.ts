@@ -34,24 +34,21 @@ let sequence = 0;
 };
 
 /** Asks the iOS side for a stream URL; rejects with the reason YouTube gave. */
-export function resolveNatively(videoId: string, lang: string, region: string): Promise<ResolveResult> {
+export function resolveNatively(videoId: string, lang: string, region: string, failedUrl?: string): Promise<ResolveResult> {
   return new Promise((resolve, reject) => {
     if (!bridge) {
       reject(new Error("musikeResolve bridge is missing"));
       return;
     }
     const req = ++sequence;
-    // A track is downloaded before the player gets it, which on a slow connection can take a while.
     const timer = setTimeout(() => {
       pending.delete(req);
       reject(new Error("YouTube took too long to answer."));
     }, 120_000);
     pending.set(req, (result) => {
       clearTimeout(timer);
-      // The web view's media element can't read a file URL (the scheme handler only serves fetch/img), so the
-      // downloaded bytes become a blob and the player gets that.
       resolve(result);
     });
-    bridge.postMessage({ req, id: videoId, lang, region });
+    bridge.postMessage({ req, id: videoId, lang, region, ...(failedUrl ? { failedUrl } : {}) });
   });
 }

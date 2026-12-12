@@ -114,7 +114,7 @@ export const api: SwaraApi = {
 };
 
 /** What a media element plays for a track: here, the server's stream proxy. The Android backend resolves it on the phone. */
-export const streamSource = (id: string, kind: "audio" | "video", quality: "sd" | "hd"): string | Promise<string> =>
+export const streamSource = (id: string, kind: "audio" | "video", quality: "sd" | "hd", _failedUrl?: string): string | Promise<string> =>
   kind === "audio" ? `/api/stream/${id}/audio` : `/api/stream/${id}/video?q=${quality}`;
 
 export function readPublicPlaylist(url: string, deep = false, onProgress?: (p: PlaylistScanProgress) => void): Promise<PublicPlaylist> {
@@ -158,7 +158,7 @@ export const systemMedia: SystemMedia | null = null;
 export const capabilities = { video: true, engineSettings: true, retryOnError: false };
 
 /** Media elements hide the HTTP error body; fetch it to show the real reason. */
-export async function explainStreamError(url: string): Promise<{ message: string; code?: ErrorCode }> {
+export async function explainStreamError(url: string, _error?: MediaError | null): Promise<{ message: string; code?: ErrorCode }> {
   const t = getT();
   try {
     const res = await fetch(url, { headers: { Range: "bytes=0-0", [LANG_HEADER]: getLang() } });

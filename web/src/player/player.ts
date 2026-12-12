@@ -250,7 +250,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     });
   }
 
-  function load(index: number, opts: { autoplay?: boolean; startAt?: number } = {}) {
+  function load(index: number, opts: { autoplay?: boolean; startAt?: number; failedUrl?: string } = {}) {
     const s = get();
     const track = s.queue[index];
     if (!track) return;
@@ -330,7 +330,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (autoplay) play(media);
     };
     // The server's proxy URL is known right away; on Android the stream is first resolved on the phone.
-    const source = track.audioUrl ?? streamSource(mediaIdFor(track, kind), kind, s.quality);
+    const source = track.audioUrl ?? streamSource(mediaId, kind, s.quality, opts.failedUrl);
     if (typeof source === "string") start(source);
     else {
       const mine = token;
@@ -447,12 +447,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
     const url = media.currentSrc || media.src;
     if (capabilities.retryOnError && retriedToken !== mine) {
       const at = media.currentTime || get().position;
-      load(get().index, { startAt: at, autoplay: true });
+      load(get().index, { startAt: at, autoplay: true, failedUrl: url });
       retriedToken = token;
       return;
     }
     set({ status: "error" });
-    explainStreamError(url).then(({ message, code }) => {
+    explainStreamError(url, media.error).then(({ message, code }) => {
       if (mine === token) report(message, code);
     });
   }

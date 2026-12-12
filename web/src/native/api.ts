@@ -146,11 +146,19 @@ export const api: SwaraApi = {
 };
 
 /** On the phone, the media element plays YouTube's stream directly: resolved here, no proxy needed. */
-export const streamSource = (id: string, kind?: "audio" | "video", _quality?: "sd" | "hd"): Promise<string> => (kind === "video" ? resolveVideo(id) : resolveAudio(id)).then((r) => r.url);
+export async function streamSource(id: string, kind?: "audio" | "video", _quality?: "sd" | "hd", failedUrl?: string): Promise<string> {
+  const stream = kind === "video" ? await resolveVideo(id) : await resolveAudio(id, failedUrl);
+  return stream.url;
+}
 
-export async function explainStreamError(url: string): Promise<{ message: string }> {
+export async function explainStreamError(url: string, error?: MediaError | null): Promise<{ message: string }> {
   forgetUrl(url);
-  return { message: navigator.onLine ? getT().player.streamFailed : getT().player.offline };
+  if (!navigator.onLine) return { message: getT().player.offline };
+  if (error?.code === 2) return { message: "The connection to the audio stream was interrupted." };
+  if (error?.code === 3) return { message: "The device couldn’t decode the audio stream." };
+  const reason = error?.message?.trim();
+  if (reason && reason.length <= 160 && !/https?:|[?&]\w+=/i.test(reason)) return { message: reason };
+  return { message: getT().player.streamFailed };
 }
 
 /** Backups are shared through Android's share sheet (save to Files, Drive, send to the computer…). */

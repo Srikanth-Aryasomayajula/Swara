@@ -22,6 +22,8 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
     private var ticker: Any?
     private var statusObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+    private var failureObserver: NSObjectProtocol?
+    private var reportedFailure = false
 
     func attach(_ webView: WKWebView?) {
         self.webView = webView
@@ -65,15 +67,13 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
 
     private func load(_ link: String, startAt: Double) {
         tearDown()
+        guard !link.isEmpty else { return }
         guard let url = URL(string: link), !link.isEmpty else {
             emit("error", ["message": "No stream"])
             return
         }
-        let asset = AVURLAsset(url: url, options: [
-            "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
-            ],
-        ])
+        let asset = AVURLAsset(url: url)
+        reportedFailure = false
         let newItem = AVPlayerItem(asset: asset)
         knownDuration = Self.knownDurations[link]
         // Keep a visible amount ahead of the playhead, so the buffered part of the progress bar means something.
@@ -87,17 +87,23 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         item = newItem
 
         statusObservation = newItem.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-            guard let self else { return }
+            guard let self, self.item === item else { return }
             switch item.status {
             case .readyToPlay:
                 let seconds = CMTimeGetSeconds(item.duration)
                 self.emit("ready", ["duration": self.duration(from: seconds)])
                 if startAt > 0 { self.seek(startAt) }
             case .failed:
-                self.emit("error", ["message": item.error?.localizedDescription ?? "Playback failed"])
+                self.reportFailure(item, error: item.error)
             default:
                 break
             }
+        }
+        failureObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object: newItem, queue: .main
+        ) { [weak self] notification in
+            guard let failedItem = notification.object as? AVPlayerItem else { return }
+            self?.reportFailure(failedItem, error: notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
         }
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: newItem, queue: .main
@@ -120,6 +126,25 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
                 self.emit("ended")
             }
         }
+    }
+
+    private func reportFailure(_ failedItem: AVPlayerItem, error: Error?) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.reportFailure(failedItem, error: error) }
+            return
+        }
+        guard failedItem === item, !reportedFailure else { return }
+        reportedFailure = true
+        let status = failedItem.errorLog()?.events.last?.errorStatusCode ?? 0
+        let reason: String
+        if (400...599).contains(status) {
+            reason = "The audio server returned HTTP \(status)."
+        } else if let failure = (error ?? failedItem.error) as NSError? {
+            reason = "\(failure.localizedDescription) (\(failure.domain) \(failure.code))"
+        } else {
+            reason = "The iPhone player could not read this stream."
+        }
+        emit("error", ["message": reason])
     }
 
     private func duration(from measured: Double) -> Double {
@@ -166,6 +191,8 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         statusObservation = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
+        failureObserver = nil
         player?.pause()
         player = nil
         item = nil

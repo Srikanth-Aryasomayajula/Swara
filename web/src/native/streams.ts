@@ -45,10 +45,10 @@ void fetchRemoteClients(REMOTE_KEY).then((remote) => {
 });
 
 /** iOS: the native resolver, or null to fall back to the in-app clients. */
-async function resolveOnIos(id: string): Promise<DirectAudio | null> {
+async function resolveOnIos(id: string, failedUrl?: string): Promise<DirectAudio | null> {
   if (!nativeResolverAvailable()) return null;
   try {
-    const r = await resolveNatively(id, getLang(), config.location);
+    const r = await resolveNatively(id, getLang(), config.location, failedUrl);
     if (r.error || !r.url) return null;
     const expire = Number(new URL(r.url).searchParams.get("expire")) * 1000;
     return {
@@ -63,9 +63,9 @@ async function resolveOnIos(id: string): Promise<DirectAudio | null> {
   }
 }
 
-async function resolve(id: string): Promise<DirectAudio> {
-  const native = await resolveOnIos(id);
-  if (native) {
+async function resolve(id: string, failedUrl?: string): Promise<DirectAudio> {
+  const native = await resolveOnIos(id, failedUrl);
+  if (native && native.url !== failedUrl) {
     cache.set(id, native);
     return native;
   }
@@ -79,12 +79,13 @@ async function resolve(id: string): Promise<DirectAudio> {
 }
 
 /** A track's stream, from cache while its URL is still good for a minute or more. */
-export function resolveAudio(id: string): Promise<DirectAudio> {
+export function resolveAudio(id: string, failedUrl?: string): Promise<DirectAudio> {
+  if (failedUrl) forgetUrl(failedUrl);
   const hit = cache.get(id);
   if (hit && hit.expiresAt - Date.now() > 60_000) return Promise.resolve(hit);
   let job = inflight.get(id);
   if (!job) {
-    job = resolve(id).finally(() => inflight.delete(id));
+    job = resolve(id, failedUrl).finally(() => inflight.delete(id));
     inflight.set(id, job);
   }
   return job;

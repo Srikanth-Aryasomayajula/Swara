@@ -217,7 +217,7 @@ export const en = {
     aTrack: "this track",
     browserCantPlay: "The browser couldn't play this format.",
     serverDown: "Can't reach the Swara server. Is it running?",
-    streamFailed: "YouTube stopped serving this track. Try it again in a moment.",
+    streamFailed: "The stream failed to play after a retry. Try again in a moment.",
     offline: "You're offline. Connect to the internet to play music.",
     httpError: (status: number) => `Error ${status}`,
   },

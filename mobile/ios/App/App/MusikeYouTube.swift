@@ -38,7 +38,8 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
         resolve(
             videoId: id,
             lang: body["lang"] as? String ?? "en",
-            region: body["region"] as? String ?? "US"
+            region: body["region"] as? String ?? "US",
+            failedURL: body["failedUrl"] as? String
         ) { payload in
             DispatchQueue.main.async { [weak self] in
                 guard let json = try? JSONSerialization.data(withJSONObject: payload),
@@ -52,16 +53,16 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
     // MARK: - The two requests
 
     /// The player, with a visitor id YouTube accepts.
-    private func resolve(videoId: String, lang: String, region: String, done: @escaping ([String: Any]) -> Void) {
+    private func resolve(videoId: String, lang: String, region: String, failedURL: String?, done: @escaping ([String: Any]) -> Void) {
         visitor(lang: lang, region: region) { [weak self] visitorData in
             guard let self else { return }
-            self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: 0, done: done)
+            self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: 0, failedURL: failedURL, done: done)
         }
     }
 
     private func tryClient(
         videoId: String, visitorData: String, lang: String, region: String, at index: Int,
-        done: @escaping ([String: Any]) -> Void
+        failedURL: String?, done: @escaping ([String: Any]) -> Void
     ) {
         guard index < Self.clients.count else {
             NSLog("Musike: every YouTube client was refused for %@", videoId)
@@ -74,18 +75,24 @@ final class MusikeYouTube: NSObject, WKScriptMessageHandler {
             guard let self else { return }
             let status = (result?["playabilityStatus"] as? [String: Any])?["status"] as? String ?? "no answer"
             guard status == "OK" else {
-                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, done: done)
+                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, failedURL: failedURL, done: done)
                 return
             }
             let details = result?["videoDetails"] as? [String: Any] ?? [:]
             let formats = ((result?["streamingData"] as? [String: Any])?["adaptiveFormats"] as? [[String: Any]] ?? [])
                 .filter { ($0["mimeType"] as? String)?.hasPrefix("audio/mp4") == true && $0["url"] != nil }
                 .sorted { Self.int($0["bitrate"]) > Self.int($1["bitrate"]) }
-            guard let best = formats.first, let url = best["url"] as? String else {
-                done(["error": "No audio format available for this video.", "code": "no_audio"])
+            // A new signed URL can still refer to the audio rendition AVPlayer just rejected.
+            let failedFormat = failedURL.flatMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "itag" }?.value }
+            let available = formats.filter { ($0["url"] as? String) != failedURL }
+            let alternate = failedFormat.flatMap { tag in available.first { String(Self.int($0["itag"])) != tag } }
+            guard let best = alternate ?? available.first, let url = best["url"] as? String else {
+                self.tryClient(videoId: videoId, visitorData: visitorData, lang: lang, region: region, at: index + 1, failedURL: failedURL, done: done)
                 return
             }
-            MusikeAudio.remember(url: url, duration: Double(Self.int(details["lengthSeconds"])))
+            DispatchQueue.main.async {
+                MusikeAudio.remember(url: url, duration: Double(Self.int(details["lengthSeconds"])))
+            }
             done([
                 "url": url,
                 "mime": best["mimeType"] as? String ?? "audio/mp4",
