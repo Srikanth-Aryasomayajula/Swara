@@ -24,6 +24,13 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
     private var reportedFailure = false
+    private var requestedPlayback = false
+    private var streamURL: URL?
+    private var fallbackTask: URLSessionDownloadTask?
+    private var fallbackID: UUID?
+    private var fallbackFile: URL?
+    private var outputVolume: Float = 1
+    private var muted = false
 
     func attach(_ webView: WKWebView?) {
         self.webView = webView
@@ -49,15 +56,18 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         case "play":
             play()
         case "pause":
+            requestedPlayback = false
             player?.pause()
         case "seek":
             seek(body["to"] as? Double ?? 0)
         case "volume":
-            player?.volume = Float(body["value"] as? Double ?? 1)
+            outputVolume = Float(body["value"] as? Double ?? 1)
+            player?.volume = outputVolume
         case "rate":
             setRate(Float(body["value"] as? Double ?? 1))
         case "muted":
-            player?.isMuted = body["value"] as? Bool ?? false
+            muted = body["value"] as? Bool ?? false
+            player?.isMuted = muted
         default:
             break
         }
@@ -66,23 +76,39 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
     // MARK: - Playback
 
     private func load(_ link: String, startAt: Double) {
-        tearDown()
+        fallbackID = nil
+        fallbackTask?.cancel()
+        fallbackTask = nil
+        removeItem()
+        if let fallbackFile { try? FileManager.default.removeItem(at: fallbackFile) }
+        fallbackFile = nil
+        streamURL = nil
+        requestedPlayback = false
         guard !link.isEmpty else { return }
-        guard let url = URL(string: link), !link.isEmpty else {
+        guard let url = URL(string: link) else {
             emit("error", ["message": "No stream"])
             return
         }
+        let host = url.host?.lowercased() ?? ""
+        if url.scheme == "https", host.hasSuffix(".googlevideo.com"), url.path == "/videoplayback" {
+            streamURL = url
+        }
+        knownDuration = Self.knownDurations[link]
+        loadItem(url, startAt: startAt)
+    }
+
+    private func loadItem(_ url: URL, startAt: Double) {
         let asset = AVURLAsset(url: url)
         reportedFailure = false
         let newItem = AVPlayerItem(asset: asset)
-        knownDuration = Self.knownDurations[link]
         // Keep a visible amount ahead of the playhead, so the buffered part of the progress bar means something.
         newItem.preferredForwardBufferDuration = 30
         ended = false
         newItem.audioTimePitchAlgorithm = playbackSpeed < 0.5 || playbackSpeed > 4 ? .varispeed : .timeDomain
         let newPlayer = AVPlayer(playerItem: newItem)
         newPlayer.automaticallyWaitsToMinimizeStalling = true
-        newPlayer.volume = player?.volume ?? 1
+        newPlayer.volume = outputVolume
+        newPlayer.isMuted = muted
         player = newPlayer
         item = newItem
 
@@ -137,6 +163,12 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         reportedFailure = true
         let status = failedItem.errorLog()?.events.last?.errorStatusCode ?? 0
         let reason: String
+        if let url = streamURL {
+            streamURL = nil
+            let position = CMTimeGetSeconds(failedItem.currentTime())
+            loadTemporaryAudio(url, startAt: position.isFinite ? position : 0)
+            return
+        }
         if (400...599).contains(status) {
             reason = "The audio server returned HTTP \(status)."
         } else if let failure = (error ?? failedItem.error) as NSError? {
@@ -147,12 +179,61 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         emit("error", ["message": reason])
     }
 
+    private func loadTemporaryAudio(_ url: URL, startAt: Double) {
+        let id = UUID()
+        fallbackID = id
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        // Request the whole representation in a single transfer so seeks use local data.
+        request.setValue("audio/mp4, audio/*", forHTTPHeaderField: "Accept")
+        fallbackTask = URLSession.shared.downloadTask(with: request) { [weak self] temporary, response, error in
+            let result: Result<URL, Error>
+            do {
+                if let error { throw error }
+                guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                guard response.statusCode == 200 else {
+                    throw NSError(domain: "SwaraAudio", code: response.statusCode, userInfo: [
+                        NSLocalizedDescriptionKey: "The audio server returned HTTP \(response.statusCode).",
+                    ])
+                }
+                guard let temporary, response.mimeType?.lowercased().hasPrefix("audio/") == true else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+                let filename = "swara-audio-\(id.uuidString).m4a"
+                let local = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+                try FileManager.default.moveItem(at: temporary, to: local)
+                result = .success(local)
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.fallbackID == id else {
+                    if case .success(let local) = result { try? FileManager.default.removeItem(at: local) }
+                    return
+                }
+                self.fallbackTask = nil
+                self.fallbackID = nil
+                switch result {
+                case .success(let local):
+                    self.fallbackFile = local
+                    self.removeItem()
+                    self.loadItem(local, startAt: startAt)
+                    if self.requestedPlayback { self.play() }
+                case .failure(let error):
+                    self.emit("error", ["message": error.localizedDescription])
+                }
+            }
+        }
+        fallbackTask?.resume()
+    }
+
     private func duration(from measured: Double) -> Double {
         if let knownDuration { return knownDuration }
         return measured.isFinite ? measured : 0
     }
 
     private func play() {
+        requestedPlayback = true
+        guard fallbackTask == nil, !reportedFailure else { return }
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default)
         try? session.setActive(true)
@@ -185,7 +266,7 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
         return CMTimeGetSeconds(CMTimeAdd(range.start, range.duration))
     }
 
-    private func tearDown() {
+    private func removeItem() {
         if let ticker { player?.removeTimeObserver(ticker) }
         ticker = nil
         statusObservation = nil
