@@ -6,4 +6,4 @@ The accountService field in swara-service.json is for the maintainer. Leave it e
 
 Publish the release assets before updating the version in version.json and the links on download.html. Installed apps use version.json for update checks.
 
-Keep the `iosDownload` field in version.json pointed at the stable iPhone IPA. A user-created shortcut can pass this URL to SideInstaller's **Install IPA from URL** action.
+Update `iosVersion`, `iosBuild`, `iosDownload`, and `iosSHA256` together for each stable iPhone release. `iosBuild` increases with each release and lets a shortcut decide whether the installed build is already current. `iosDownload` is the public unsigned IPA, and `iosSHA256` is its SHA-256 checksum.
