@@ -11,10 +11,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const { version, iosBuild } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 // One version for the whole app, as on Android: mobile/package.json (1.5.0 becomes build 10500).
 const [major, minor, patch] = version.split(".").map((n) => parseInt(n, 10) || 0);
-const build = String(major * 10000 + minor * 100 + patch);
+const build = iosBuild ?? String(major * 10000 + minor * 100 + patch);
 const app = join(root, "ios", "App");
 const work = join(root, "ios", "build");
 const archive = join(work, "Swara.xcarchive");

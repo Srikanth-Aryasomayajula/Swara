@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { getT, useT } from "../i18n";
 import { api, capabilities, explainStreamError, streamSource, systemMedia, type ApiError, type ErrorCode } from "../lib/api";
 import { createAudio } from "../lib/audio";
+import { hasPlaybackDiagnostics as isIPhone } from "../lib/playbackDiagnostics";
 import { desktop, type DesktopPresence } from "../lib/desktop";
 import { shuffled } from "../lib/format";
 import { offTopicSegments, type Segment } from "../lib/sponsorblock";
@@ -829,6 +830,17 @@ applyVolume();
 audio.muted = videoEl.muted = usePlayer.getState().muted;
 
 export const selectCurrent = (s: PlayerState): Track | null => s.queue[s.index] ?? null;
+
+let preparingIPhoneTrack = false;
+
+/** Reuses the mobile resolver's in-flight request and URL cache when Play follows preparation. */
+export function prepareIPhoneTrack(track?: Track | null) {
+  if (!isIPhone || !track || track.audioUrl || track.kind === "reference" || preparingIPhoneTrack) return;
+  const state = usePlayer.getState();
+  if (state.preferVideo || state.status === "loading" || !/^[\w-]{11}$/.test(track.id)) return;
+  preparingIPhoneTrack = true;
+  void api.prepare(track.id).catch(() => {}).finally(() => { preparingIPhoneTrack = false; });
+}
 
 /** Whether the track can be shown as video (art tracks are audio with a still image). */
 

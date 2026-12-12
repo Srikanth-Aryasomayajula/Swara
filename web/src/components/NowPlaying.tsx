@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { useT } from "../i18n";
 import { cn } from "../lib/format";
 import type { Track } from "../lib/types";
-import { selectCurrent, usePlayer, useStatusText } from "../player/player";
+import { prepareIPhoneTrack, selectCurrent, usePlayer, useStatusText } from "../player/player";
 import { useUi, type PanelTab } from "../stores/ui";
 import { ArtistLink } from "./ArtistLink";
 import { Artwork } from "./Artwork";
@@ -255,6 +255,9 @@ export function PanelDrawer() {
 /** Full-screen Now Playing for phones. Drag down (or Back) to close. */
 export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const track = usePlayer(selectCurrent);
+  useEffect(() => {
+    if (open) prepareIPhoneTrack(track);
+  }, [open, track]);
   const reduce = useReducedMotion();
   const drag = useDragControls();
   const [view, setView] = useState<"player" | "queue">("player");

@@ -7,7 +7,8 @@ import { cn, formatTime } from "../lib/format";
 import { paths } from "../lib/routes";
 import type { Track } from "../lib/types";
 import { playPreview, stopPreview, usePreview } from "../player/preview";
-import { selectCurrent, usePlayer } from "../player/player";
+import { prepareIPhoneTrack, selectCurrent, usePlayer } from "../player/player";
+import { hasPlaybackDiagnostics as isIPhone } from "../lib/playbackDiagnostics";
 import { useAppearance } from "../stores/appearance";
 import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
@@ -98,6 +99,9 @@ const TrackRow = memo(function TrackRow({
     >
       <button
         type="button"
+        onPointerDown={(event) => {
+          if (event.isPrimary && event.button === 0 && !selecting) prepareIPhoneTrack(track);
+        }}
         onClick={selecting && onToggle ? onToggle : onPlay}
         aria-label={t.common.playX(track.title)}
         className="absolute inset-0 rounded-xl focus-visible:outline-offset-[-2px]"
@@ -220,6 +224,14 @@ export function TrackList({ tracks, context, playlistId, showAlbum: albumWanted 
   const touch = useMediaQuery(TOUCH);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const selectable = tracks.filter(track => track.kind !== "reference");
+  const first = selectable[0];
+  useEffect(() => {
+    if (!isIPhone || !first) return;
+    const timer = window.setTimeout(() => {
+      if (usePlayer.getState().status !== "playing") prepareIPhoneTrack(first);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [first]);
   const chosen = selection ? selectable.filter((x) => picked.has(x.id)) : [];
   const allSelected = selectable.length > 0 && chosen.length === selectable.length;
   const checks = !!selection && (chosen.length > 0 || !touch);

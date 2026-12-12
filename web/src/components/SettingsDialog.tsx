@@ -95,7 +95,7 @@ function SettingsDivider() {
 }
 
 function AboutSwara() {
-  const { status, version } = useAppUpdates();
+  const { status, version, iosDownload } = useAppUpdates();
   return (
     <section className="grid gap-2">
       <h3 className="font-semibold">About Swara</h3>
@@ -107,7 +107,7 @@ function AboutSwara() {
           {status === "checking" ? "Checking for updates…" : "Check for updates"}
         </button>
         {version && <button type="button" className="rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-ink"
-          onClick={openSwaraDownloads}>Get Swara {version}</button>}
+          onClick={openSwaraDownloads}>{iosDownload ? "Install with SideInstaller" : `Get Swara ${version}`}</button>}
       </div>
       <div className="text-sm text-fg-2" role="status">
         {status === "current" && "You have the latest version."}

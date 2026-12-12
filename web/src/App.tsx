@@ -24,7 +24,7 @@ import { getT } from "./i18n";
 import { capabilities } from "./lib/api";
 import { cn } from "./lib/format";
 import { legacyRedirect, NOW_PLAYING_HASH, paths } from "./lib/routes";
-import { usePlayer } from "./player/player";
+import { prepareIPhoneTrack, selectCurrent, usePlayer } from "./player/player";
 import { useLibrary } from "./stores/library";
 import { openSettings, useSystem } from "./stores/system";
 import { toast, useUi } from "./stores/ui";
@@ -72,6 +72,7 @@ export default function App() {
 
   useEffect(() => {
     void loadLibrary();
+    prepareIPhoneTrack(selectCurrent(usePlayer.getState()));
   }, [loadLibrary]);
 
   // Check yt-dlp shortly after start and say so once if something needs doing (not on Android: no yt-dlp there).
