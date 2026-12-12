@@ -26,7 +26,7 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
     private var reportedFailure = false
     private var requestedPlayback = false
     private var streamURL: URL?
-    private var fallbackTask: URLSessionDownloadTask?
+    private var fallbackTask: Task<Void, Never>?
     private var fallbackID: UUID?
     private var fallbackFile: URL?
     private var outputVolume: Float = 1
@@ -182,26 +182,10 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
     private func loadTemporaryAudio(_ url: URL, startAt: Double) {
         let id = UUID()
         fallbackID = id
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        // Request the whole representation in a single transfer so seeks use local data.
-        request.setValue("audio/mp4, audio/*", forHTTPHeaderField: "Accept")
-        fallbackTask = URLSession.shared.downloadTask(with: request) { [weak self] temporary, response, error in
+        fallbackTask = Task { [weak self] in
             let result: Result<URL, Error>
             do {
-                if let error { throw error }
-                guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-                guard response.statusCode == 200 else {
-                    throw NSError(domain: "SwaraAudio", code: response.statusCode, userInfo: [
-                        NSLocalizedDescriptionKey: "The audio server returned HTTP \(response.statusCode).",
-                    ])
-                }
-                guard let temporary, response.mimeType?.lowercased().hasPrefix("audio/") == true else {
-                    throw URLError(.cannotDecodeContentData)
-                }
-                let filename = "swara-audio-\(id.uuidString).m4a"
-                let local = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-                try FileManager.default.moveItem(at: temporary, to: local)
-                result = .success(local)
+                result = .success(try await Self.downloadAudio(url, id: id))
             } catch {
                 result = .failure(error)
             }
@@ -223,7 +207,46 @@ final class MusikeAudio: NSObject, WKScriptMessageHandler {
                 }
             }
         }
-        fallbackTask?.resume()
+    }
+
+    // Keep requests small because an unbounded audio transfer can stall partway through.
+    private static func downloadAudio(_ url: URL, id: UUID) async throws -> URL {
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent("swara-audio-\(id.uuidString).m4a")
+        guard FileManager.default.createFile(atPath: local.path, contents: nil) else { throw URLError(.cannotCreateFile) }
+        var complete = false
+        defer { if !complete { try? FileManager.default.removeItem(at: local) } }
+        let output = try FileHandle(forWritingTo: local)
+        defer { try? output.close() }
+        var offset: Int64 = 0
+        var total: Int64?
+        let chunkSize: Int64 = 512 * 1024
+        while total.map({ offset < $0 }) ?? true {
+            try Task.checkCancellation()
+            let end = min(offset + chunkSize - 1, total.map { $0 - 1 } ?? Int64.max)
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+            request.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
+            let (bytes, result) = try await URLSession.shared.data(for: request)
+            guard let response = result as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            guard response.statusCode == 206 else {
+                throw NSError(domain: "SwaraAudio", code: response.statusCode, userInfo: [
+                    NSLocalizedDescriptionKey: "The audio server returned HTTP \(response.statusCode) for a partial request.",
+                ])
+            }
+            let range = response.value(forHTTPHeaderField: "Content-Range") ?? ""
+            let parts = range.dropFirst(6).split(whereSeparator: { $0 == "-" || $0 == "/" })
+            guard range.hasPrefix("bytes "), parts.count == 3, Int64(parts[0]) == offset,
+                  let last = Int64(parts[1]), let length = Int64(parts[2]),
+                  length > offset, length <= 128 * 1024 * 1024, total.map({ $0 == length }) ?? true,
+                  last == min(end, length - 1), Int64(bytes.count) == last - offset + 1,
+                  response.mimeType?.lowercased().hasPrefix("audio/") == true
+            else { throw URLError(.cannotDecodeContentData) }
+            total = length
+            try output.write(contentsOf: bytes)
+            offset += Int64(bytes.count)
+        }
+        try Task.checkCancellation()
+        complete = true
+        return local
     }
 
     private func duration(from measured: Double) -> Double {
